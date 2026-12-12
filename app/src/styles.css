@@ -168,6 +168,6 @@ svg.ic { flex: none; }
 .tabs .n { font-family: var(--mono); font-size: 11px; margin-left: 6px; color: var(--faint); }
 
 .status { color: var(--muted); }
-.form { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: center; }
+.form { display: grid; grid-template-columns: 208px 1fr; gap: 8px 16px; align-items: center; }
 .form .full { grid-column: 1 / -1; }
 .form label.k { color: var(--text); }

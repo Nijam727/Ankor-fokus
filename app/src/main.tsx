@@ -2,7 +2,7 @@ import { render } from "solid-js/web";
 import { Dynamic } from "solid-js/web";
 import type { Component } from "solid-js";
 import "./styles.css";
-import { bootInfo, call, on } from "./api";
+import { IN_TAURI, bootInfo, call, on } from "./api";
 import { setStrings } from "./i18n";
 import Hud from "./views/Hud";
 import Queue from "./views/Queue";
@@ -31,6 +31,7 @@ async function start() {
   setStrings(boot.strings, boot.lang);
   const { view, params } = bootInfo();
   if (view === "queue") document.body.classList.add("page");
+  else if (!IN_TAURI) Object.assign(document.body.style, { background: "#3a3d42", padding: "24px", overflow: "visible" });
   // A language change re-renders every window with the new strings.
   void on("fa://lang", () => location.reload());
   const root = document.getElementById("root")!;

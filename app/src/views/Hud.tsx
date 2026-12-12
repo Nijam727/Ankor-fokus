@@ -20,7 +20,7 @@ export default function Hud() {
     setV(await call<HudView>("hud_view"));
     void on<HudView>("fa://hud", setV);
   });
-  useFitWindow(() => panel, { width: HUD_WIDTH, focus: false });
+  useFitWindow(() => panel, { focus: false });
 
   const open = (kind: string, params: Record<string, string> = {}) => call("open_window", { kind, params });
   const task = () => v()?.task ?? null;
@@ -83,7 +83,7 @@ export default function Hud() {
     <div
       ref={panel}
       class={`panel hud tone-${v()?.tone ?? "paused"}`}
-      style={{ width: `${HUD_WIDTH}px`, padding: "12px 16px", display: "flex", "flex-direction": "column", gap: "8px" }}
+      style={{ "min-width": `${HUD_WIDTH}px`, width: "max-content", "max-width": "560px", padding: "12px 16px", display: "flex", "flex-direction": "column", gap: "8px" }}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={() => (press = null)}
@@ -91,6 +91,8 @@ export default function Hud() {
         if (!(e.target as HTMLElement).closest("button")) void call("toggle_compact");
       }}
     >
+      {/* width 0 / min-width 100%: text never widens the HUD; the action row sets its width */}
+      <div class="col" style={{ width: "0", "min-width": "100%", gap: "8px" }}>
       <div class="row">
         <Show when={task()}>
           <span class="rank on">#1</span>
@@ -121,6 +123,10 @@ export default function Hud() {
           <div class="status wrap">{v()!.banner}</div>
         </Show>
         <TimeLine progress={v()?.progress ?? 0} tone={v()?.tone ?? "paused"} />
+      </Show>
+      </div>
+
+      <Show when={!v()?.compact}>
         <div class="row tight" style={{ "padding-top": "4px" }}>
           <Btn
             variant="primary"
