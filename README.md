@@ -22,7 +22,7 @@ Lightweight desktop focus & task companion for **Windows and Linux** (**Python 3
 
 ## Install — Windows (desktop app, recommended)
 
-Download `Focus Anchor_<version>_x64-setup.exe` from the [Releases](https://github.com/Nijam727/focus-anchor/releases) page and run it. It installs per user (no admin), adds a Start Menu entry, and updates itself from GitHub Releases (**Settings → Check for updates**).
+Download `Focus Anchor_<version>_x64-setup.exe` from the [Releases](https://github.com/siluthfi/focus-anchor/releases) page and run it. It installs per user (no admin), adds a Start Menu entry, and updates itself from GitHub Releases (**Settings → Check for updates**).
 
 The desktop app (`app/`) is a **Tauri 2** build: a Rust core (`app/src-tauri/core`) with the same SQLite schema as the Python version, and a SolidJS UI rendered by the WebView2 runtime that ships with Windows 10/11. The installer is a few MB and needs no Python. Your existing `%LOCALAPPDATA%\focus-anchor\data.db` is picked up as is.
 

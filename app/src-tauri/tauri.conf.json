@@ -42,7 +42,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQyNTcyNjEzMUU0NUYxNEIKUldSTDhVVWVFeVpYUWhkQWJTb1p1eXdMTzVXcHozSW5yTXgyODRkRG5CZHpLcnlhQVVSWktpbEkK",
       "endpoints": [
-        "https://github.com/Nijam727/focus-anchor/releases/latest/download/latest.json"
+        "https://github.com/siluthfi/focus-anchor/releases/latest/download/latest.json"
       ],
       "windows": { "installMode": "passive" }
     }
