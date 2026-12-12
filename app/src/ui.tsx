@@ -119,7 +119,7 @@ export function StepLine(props: { text: string; icon?: string }) {
  */
 export function useFitWindow(
   el: () => HTMLElement | undefined,
-  opts: { width?: number; show?: boolean; focus?: boolean; center?: boolean; bottom?: boolean } = {},
+  opts: { width?: number; show?: boolean; focus?: boolean; center?: boolean; bottom?: boolean; clamp?: boolean } = {},
 ) {
   let first = true;
   const [ready, setReady] = createSignal(false);
@@ -130,6 +130,7 @@ export function useFitWindow(
     const width = opts.width ?? rect.width;
     if (opts.bottom && !first) await win.sizeFromBottom(width, rect.height);
     else await win.size(width, rect.height);
+    if (opts.clamp) await win.keepOnScreen();
     if (first) {
       first = false;
       if (opts.center) await win.center();

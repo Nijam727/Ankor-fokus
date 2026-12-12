@@ -20,7 +20,7 @@ export default function Hud() {
     setV(await call<HudView>("hud_view"));
     void on<HudView>("fa://hud", setV);
   });
-  useFitWindow(() => panel, { focus: false });
+  useFitWindow(() => panel, { focus: false, clamp: true });
 
   const open = (kind: string, params: Record<string, string> = {}) => call("open_window", { kind, params });
   const task = () => v()?.task ?? null;

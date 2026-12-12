@@ -3,7 +3,7 @@
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWindow, LogicalPosition, LogicalSize } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow, LogicalPosition, LogicalSize } from "@tauri-apps/api/window";
 
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -92,6 +92,25 @@ export const win = {
     const bottom = pos.y + old.height;
     await w.setSize(new LogicalSize(Math.ceil(width), Math.ceil(height)));
     await w.setPosition(new LogicalPosition(Math.round(right - width), Math.round(bottom - height)));
+  },
+  /** Pull a floating window back inside its monitor (e.g. after it grew wider). */
+  async keepOnScreen() {
+    if (!IN_TAURI) return;
+    const w = getCurrentWindow();
+    const mon = await currentMonitor();
+    if (!mon) return;
+    const scale = mon.scaleFactor;
+    const area = mon.workArea ?? { position: mon.position, size: mon.size };
+    const left = area.position.x / scale;
+    const top = area.position.y / scale;
+    const right = left + area.size.width / scale;
+    const bottom = top + area.size.height / scale;
+    const pos = (await w.outerPosition()).toLogical(scale);
+    const size = (await w.outerSize()).toLogical(scale);
+    const x = Math.min(Math.max(pos.x, left), right - size.width);
+    const y = Math.min(Math.max(pos.y, top), bottom - size.height);
+    if (Math.round(x) !== Math.round(pos.x) || Math.round(y) !== Math.round(pos.y))
+      await w.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
   },
   async show(focus = true) {
     if (!IN_TAURI) return;

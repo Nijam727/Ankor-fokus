@@ -152,6 +152,7 @@ export default function Pet() {
     if (!root) return;
     const r = root.getBoundingClientRect();
     await win.sizeFromBottom(r.width, r.height);
+    await win.keepOnScreen();
   };
   onMount(() => {
     const ro = new ResizeObserver(() => void fit());
