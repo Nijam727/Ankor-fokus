@@ -507,6 +507,7 @@ impl Inner {
             self.last_tick = Instant::now();
             self.guard.reset_detour();
             self.detour = None;
+            self.trim_timebox_for_event();
             let msg = match prev {
                 Some(p) => tr("banner.sela_active", &[("new", &new_t.title), ("prev", &p.title)]),
                 None => tr("banner.started", &[("title", &new_t.title)]),
@@ -529,6 +530,7 @@ impl Inner {
             let _ = self.store.update_task(task_id, None, None, Some(breadcrumb), None, None);
         }
         self.timebox_remaining = 15.0 * 60.0;
+        self.trim_timebox_for_event();
         self.focus_running = true;
         self.last_tick = Instant::now();
     }
@@ -536,6 +538,7 @@ impl Inner {
     pub fn rotate_task(&mut self, breadcrumb: &str) {
         let next = self.store.rotate_active_down(breadcrumb).ok().flatten();
         self.timebox_remaining = self.timebox_seconds() as f64;
+        self.trim_timebox_for_event();
         self.focus_running = true;
         self.last_tick = Instant::now();
         if let Some(n) = next {
