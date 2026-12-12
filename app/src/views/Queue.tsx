@@ -1,5 +1,5 @@
-import { For, Match, Show, Switch, createResource, createSignal, onMount, type JSX } from "solid-js";
-import { call, on, popupMenu, win, type DoneView, type HudView, type QueueView, type TaskCard } from "../api";
+import { ErrorBoundary, For, Match, Show, Switch, createResource, createSignal, onMount, type JSX } from "solid-js";
+import { call, logUi, on, popupMenu, win, type DoneView, type HudView, type QueueView, type TaskCard } from "../api";
 import { t } from "../i18n";
 import { Btn, KindPicker, QuickChips, StepLine, TimeLine, useEscape, useQuickParse } from "../ui";
 import { SubtaskList, ThreadChips } from "./Lists";
@@ -280,6 +280,17 @@ export default function Queue(props: { params: Record<string, string> }) {
             )}
           </For>
         </div>
+        <ErrorBoundary
+          fallback={(err, reset) => {
+            logUi(`render ${tab()}: ${String(err)}${err instanceof Error && err.stack ? `\n${err.stack}` : ""}`);
+            return (
+              <div class="empty col" style={{ gap: "12px" }}>
+                <span class="error wrap">{String(err)}</span>
+                <Btn label={t("common.close")} onClick={() => { setTab("today"); reset(); }} />
+              </div>
+            );
+          }}
+        >
         <Switch>
           <Match when={tab() === "today"}>
             <Today />
@@ -297,6 +308,7 @@ export default function Queue(props: { params: Record<string, string> }) {
             <Settings />
           </Match>
         </Switch>
+        </ErrorBoundary>
       </div>
     </div>
   );

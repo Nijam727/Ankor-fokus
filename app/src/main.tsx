@@ -2,7 +2,7 @@ import { render } from "solid-js/web";
 import { Dynamic } from "solid-js/web";
 import type { Component } from "solid-js";
 import "./styles.css";
-import { IN_TAURI, bootInfo, call, on } from "./api";
+import { IN_TAURI, bootInfo, call, logUi, on } from "./api";
 import { setStrings } from "./i18n";
 import Hud from "./views/Hud";
 import Queue from "./views/Queue";
@@ -11,6 +11,9 @@ import { Step, Timebox, Notes, EditTask } from "./views/Dialogs";
 import { Subtasks, Threads } from "./views/Lists";
 import Overlay from "./views/Overlay";
 import Pet from "./views/Pet";
+
+window.addEventListener("error", (e) => logUi(`uncaught: ${e.message} @ ${e.filename}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => logUi(`unhandled rejection: ${String(e.reason)}`));
 
 const VIEWS: Record<string, Component<{ params: Record<string, string> }>> = {
   hud: Hud,

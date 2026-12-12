@@ -522,3 +522,16 @@ pub async fn install_update(app: AppHandle) -> Res<()> {
     }
     Ok(())
 }
+
+/// Front-end errors and slow calls land in `<data dir>/ui.log` (release builds have no devtools).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn ui_log(ctl: State<'_, Controller>, message: String) -> Res<()> {
+    use std::io::Write;
+    let Some(path) = ctl.lock().store.path().parent().map(|p| p.join("ui.log")) else { return Ok(()) };
+    if std::fs::metadata(&path).map(|m| m.len() > 512 * 1024).unwrap_or(false) {
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(err)?;
+    let line: String = message.chars().take(2000).collect();
+    writeln!(f, "{} {}", local_now().format("%Y-%m-%d %H:%M:%S"), line).map_err(err)
+}

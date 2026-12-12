@@ -10,6 +10,8 @@ pub enum Action {
     Capture,
     Sela,
     Queue,
+    /// Queue window opened on a tab: "stats" | "settings" | "inbox" | "done".
+    QueueTab(&'static str),
     Show,
     Quit,
 }
@@ -26,6 +28,8 @@ USAGE: focus-anchor [FLAG]
   --capture         open the quick-capture popup
   --sela            open the urgent interrupt (Sela) popup
   --queue           open the queue window
+  --stats           open the queue on the Stats tab
+  --settings        open the queue on the Settings tab
   --status          print the active #1 task
   --week            print this week's completed tasks as Markdown
   --lang auto|en|id language for --status / --week
@@ -40,6 +44,8 @@ pub fn action_from_args<'a>(args: impl Iterator<Item = &'a str>) -> Option<Actio
             "--capture" => Some(Action::Capture),
             "--sela" => Some(Action::Sela),
             "--queue" => Some(Action::Queue),
+            "--stats" => Some(Action::QueueTab("stats")),
+            "--settings" => Some(Action::QueueTab("settings")),
             "--quit" => Some(Action::Quit),
             "--show" => Some(Action::Show),
             _ => action,

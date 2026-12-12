@@ -190,6 +190,7 @@ fn dispatch_action(app: &AppHandle, action: Option<cli::Action>) {
         Some(cli::Action::Capture) => vec![Effect::Open("capture", vec![])],
         Some(cli::Action::Sela) => vec![Effect::Open("capture", vec![("sela", "1".into())])],
         Some(cli::Action::Queue) => vec![Effect::Open("queue", vec![])],
+        Some(cli::Action::QueueTab(tab)) => vec![Effect::Open("queue", vec![("tab", tab.to_string())])],
         Some(cli::Action::Quit) => {
             app.exit(0);
             return;

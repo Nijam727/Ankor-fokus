@@ -85,8 +85,25 @@ export function bootInfo(): Boot {
   return { view: view || "hud", params: Object.fromEntries(new URLSearchParams(query ?? "")) };
 }
 
+/** Append a line to `<data dir>/ui.log`; never throws. */
+export function logUi(message: string) {
+  if (IN_TAURI) void tauriInvoke("ui_log", { message: `[${bootInfo().view}] ${message}` }).catch(() => {});
+  else console.warn(message);
+}
+
 export async function call<T = void>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (IN_TAURI) return tauriInvoke<T>(cmd, args);
+  if (IN_TAURI) {
+    // A call still pending after 5 s usually means the backend is stuck: record it.
+    const slow = window.setTimeout(() => logUi(`slow: ${cmd} still pending after 5 s`), 5000);
+    try {
+      return await tauriInvoke<T>(cmd, args);
+    } catch (e) {
+      logUi(`error: ${cmd}: ${String(e)}`);
+      throw e;
+    } finally {
+      window.clearTimeout(slow);
+    }
+  }
   const mock = await import("./mock");
   return mock.invoke(cmd, args) as Promise<T>;
 }
