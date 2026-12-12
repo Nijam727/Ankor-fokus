@@ -13,6 +13,11 @@ Lightweight desktop focus & task companion for **Windows and Linux** (**Python 3
 - **Weekly Markdown Export** — review completed tasks by week/day/all, copy as Markdown, export `.md`, or run `focus-anchor --week`.
 - **Detour Guard & Auto-Return** — remembers your last work window; gives a configurable grace period for chat apps (default 2m) and a fast nudge for distraction sites (default 20s). Works on **Windows** (Win32) and **Linux X11**.
 - **Desktop Companion Pet + Optional BB Integration** — loads local Codex v1/v2 spritesheets from `~/.codex/pets/` and pairs with the optional `bb-plugin-focus-anchor/` bridge plugin to show live BB thread cards under the pet and jump straight to threads on click.
+- **Natural-language capture** *(desktop app)* — type `balas tiket SSL jam 14 #support`, `review PR 2pm major`, `tulis laporan besok` or `! server down`: time, kind, Inbox and interrupt are picked up, with a live preview under the field.
+- **Per-task allowed apps** *(desktop app)* — give a task an app list (e.g. `code, windowsterminal, chrome`); during focus any other app counts as an **off-task** detour with its own allowance (default 60s). The edit dialog suggests apps you used recently.
+- **Focus stats & streak** *(desktop app)* — a `Stats` tab with focus time for the last 14 days, detours, finished support/major tasks, top detours and where your focus went. Sessions of 10+ minutes without an overlay build a streak; the pet cheers at 3, 5, 10…
+- **Calendar reminders** *(desktop app)* — paste your calendar's private iCal (ICS) address in Settings: the HUD shows the next event, warns N minutes before (default 10), pauses focus when it starts, and trims the timebox so it ends before the meeting.
+- **BB threads → Inbox** *(desktop app)* — every new BB thread becomes an Inbox task linked to the thread (once per thread); when the thread finishes, its task gets a "check the BB result" step.
 - **English & Bahasa Indonesia** — follows the system language by default; switch anytime in Settings.
 - **Windows extras** — tray icon, global shortcut (`Ctrl+Alt+T` capture, `Ctrl+Alt+Shift+T` interrupt; configurable), Start Menu entry and optional autostart.
 
