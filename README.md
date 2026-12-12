@@ -20,7 +20,17 @@ Lightweight desktop focus & task companion for **Windows and Linux** (**Python 3
 - Windows 10/11, or Linux with **X11 / Xorg** for the detour guard and always-on-top (`xprop` installed). On Wayland the HUD works but window inspection is unavailable.
 - PySide6 (installed automatically by the installers below)
 
-## Install — Windows
+## Install — Windows (desktop app, recommended)
+
+Download `Focus Anchor_<version>_x64-setup.exe` from the [Releases](https://github.com/Nijam727/focus-anchor/releases) page and run it. It installs per user (no admin), adds a Start Menu entry, and updates itself from GitHub Releases (**Settings → Check for updates**).
+
+The desktop app (`app/`) is a **Tauri 2** build: a Rust core (`app/src-tauri/core`) with the same SQLite schema as the Python version, and a SolidJS UI rendered by the WebView2 runtime that ships with Windows 10/11. The installer is a few MB and needs no Python. Your existing `%LOCALAPPDATA%\focus-anchor\data.db` is picked up as is.
+
+The same executable takes the CLI flags below (`focus-anchor.exe --status`, `--week`, `--capture`, …); a second launch forwards its flag to the running app.
+
+> Builds are not code-signed yet, so Windows SmartScreen shows "unknown publisher" on first install: choose **More info → Run anyway**.
+
+## Install — Windows (Python version)
 
 ```powershell
 git clone https://github.com/siluthfi/focus-anchor.git
@@ -78,6 +88,20 @@ On Windows the CLI is `%LOCALAPPDATA%\focus-anchor\venv\Scripts\focus-anchor.exe
 ```
 
 ## Development
+
+### Desktop app (Tauri)
+
+```powershell
+cd app
+npm ci
+npm run tauri dev       # needs Rust (rustup) and the MSVC Build Tools
+npm run tauri build     # NSIS installer in app/src-tauri/target/release/bundle/nsis
+cargo test --manifest-path src-tauri/core/Cargo.toml
+```
+
+`npm run dev` alone serves the UI in a browser with an in-memory mock backend: open `http://localhost:1420/#hud`, `#queue`, `#capture?sela=1`, `#overlay?category=chat` (add `&lang=id` for Indonesian). CI (`.github/workflows/desktop.yml`) runs the core tests on Windows and Linux and builds the installer; pushing a `v*` tag drafts a release with the installer and the signed update manifest.
+
+### Python version
 
 ```bash
 python -m pip install -e .            # or: ./install.sh --dev / .\install.ps1 -Dev
