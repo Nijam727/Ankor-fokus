@@ -155,6 +155,7 @@ fn main() {
             register_hotkeys(&handle, &hotkey);
             sync_autostart(&handle, autostart);
             dispatch_action(&handle, initial.clone());
+            open_guide_on_first_launch(&handle);
 
             // 1 s tick: timebox countdown + detour guard.
             let tick_handle = handle.clone();
@@ -222,12 +223,34 @@ fn main() {
         });
 }
 
+/// Fresh install: the welcome tour. Update (or an install from before the guide existed):
+/// "what's new" for this version. Each version opens it at most once.
+fn open_guide_on_first_launch(app: &AppHandle) {
+    let mode = {
+        let ctl = app.state::<Controller>();
+        let inner = ctl.lock();
+        let current = env!("CARGO_PKG_VERSION");
+        let has_tasks = ["today", "inbox", "done"]
+            .iter()
+            .any(|b| inner.store.list_tasks(b).map(|t| !t.is_empty()).unwrap_or(false));
+        let mode = focus_anchor_core::guide::launch_mode(&inner.store.get_setting("guide_seen"), current, has_tasks);
+        if mode.is_some() {
+            let _ = inner.store.set_setting("guide_seen", current);
+        }
+        mode
+    };
+    if let Some(mode) = mode {
+        run_effects(app, vec![Effect::Open("guide", vec![("mode", mode.to_string())])]);
+    }
+}
+
 fn dispatch_action(app: &AppHandle, action: Option<cli::Action>) {
     let fx = match action {
         Some(cli::Action::Capture) => vec![Effect::Open("capture", vec![])],
         Some(cli::Action::Sela) => vec![Effect::Open("capture", vec![("sela", "1".into())])],
         Some(cli::Action::Queue) => vec![Effect::Open("queue", vec![])],
         Some(cli::Action::QueueTab(tab)) => vec![Effect::Open("queue", vec![("tab", tab.to_string())])],
+        Some(cli::Action::Guide) => vec![Effect::Open("guide", vec![])],
         Some(cli::Action::Quit) => {
             app.exit(0);
             return;
@@ -302,6 +325,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &MenuItem::with_id(app, "capture", tr("tray.capture", &[]), true, None::<&str>)?,
             &MenuItem::with_id(app, "sela", tr("tray.sela", &[]), true, None::<&str>)?,
             &MenuItem::with_id(app, "queue", tr("tray.queue", &[]), true, None::<&str>)?,
+            &MenuItem::with_id(app, "guide", tr("tray.guide", &[]), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", tr("tray.quit", &[]), true, None::<&str>)?,
         ],
@@ -320,6 +344,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "capture" => cli::Action::Capture,
                 "sela" => cli::Action::Sela,
                 "queue" => cli::Action::Queue,
+                "guide" => cli::Action::Guide,
                 "quit" => cli::Action::Quit,
                 _ => return,
             };

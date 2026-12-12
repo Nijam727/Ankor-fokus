@@ -123,6 +123,7 @@ pub async fn open_window(app: AppHandle, kind: String, params: HashMap<String, S
     let kind: &'static str = match kind.as_str() {
         "capture" => "capture",
         "queue" => "queue",
+        "guide" => "guide",
         "step" => "step",
         "notes" => "notes",
         "edit" => "edit",
@@ -138,6 +139,7 @@ pub async fn open_window(app: AppHandle, kind: String, params: HashMap<String, S
                 "tab" => "tab",
                 "task_id" => "task_id",
                 "just" => "just",
+                "mode" => "mode",
                 _ => return None,
             };
             Some((key, v))

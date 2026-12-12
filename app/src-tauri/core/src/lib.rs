@@ -7,6 +7,7 @@
 pub mod bb;
 pub mod calendar;
 pub mod guard;
+pub mod guide;
 pub mod i18n;
 pub mod paths;
 pub mod pets;

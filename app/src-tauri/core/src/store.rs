@@ -41,6 +41,7 @@ pub fn default_settings() -> Vec<(&'static str, &'static str)> {
         ("calendar_lead_minutes", "10"),
         ("focus_streak", "0"),
         ("focus_streak_best", "0"),
+        ("guide_seen", ""),
     ]
 }
 

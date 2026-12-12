@@ -1,6 +1,6 @@
 [package]
 name = "focus-anchor-core"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Focus Anchor core: task store, detour guard, BB bridge parsing, i18n (no GUI)"
 license = "MIT"

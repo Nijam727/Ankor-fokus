@@ -25,6 +25,7 @@ fn spec(kind: &str) -> Spec {
         "hud" => Spec { width: 404.0, height: 120.0, framed: false, on_top: true, single: true },
         "pet" => Spec { width: 300.0, height: 160.0, framed: false, on_top: true, single: true },
         "queue" => Spec { width: 704.0, height: 640.0, framed: true, on_top: false, single: true },
+        "guide" => Spec { width: 780.0, height: 620.0, framed: true, on_top: false, single: true },
         "overlay" => Spec { single: true, ..dialog(496.0, 260.0) },
         "timebox" => Spec { single: true, ..dialog(500.0, 200.0) },
         "capture" => dialog(520.0, 320.0),
@@ -105,10 +106,10 @@ pub fn open(app: &AppHandle, kind: &str, params: &[(&str, String)], saved_pos: O
     let label = if sp.single { kind.to_string() } else { format!("{kind}-{}", SEQ.fetch_add(1, Ordering::Relaxed)) };
     let boot = json!({ "view": kind, "params": param_obj });
     let script = format!("window.__FA__ = {boot};");
-    let title = if kind == "queue" {
-        focus_anchor_core::i18n::tr("queue.title", &[])
-    } else {
-        "Focus Anchor".to_string()
+    let title = match kind {
+        "queue" => focus_anchor_core::i18n::tr("queue.title", &[]),
+        "guide" => focus_anchor_core::i18n::tr("guide.window_title", &[]),
+        _ => "Focus Anchor".to_string(),
     };
 
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))

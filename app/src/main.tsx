@@ -11,6 +11,7 @@ import { Step, Timebox, Notes, EditTask } from "./views/Dialogs";
 import { Subtasks, Threads } from "./views/Lists";
 import Overlay from "./views/Overlay";
 import Pet from "./views/Pet";
+import Guide from "./views/Guide";
 
 window.addEventListener("error", (e) => logUi(`uncaught: ${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener("unhandledrejection", (e) => logUi(`unhandled rejection: ${String(e.reason)}`));
@@ -27,13 +28,14 @@ const VIEWS: Record<string, Component<{ params: Record<string, string> }>> = {
   threads: Threads,
   overlay: Overlay,
   pet: Pet,
+  guide: Guide,
 };
 
 async function start() {
   const boot = await call<{ lang: string; strings: Record<string, string> }>("boot");
   setStrings(boot.strings, boot.lang);
   const { view, params } = bootInfo();
-  if (view === "queue") document.body.classList.add("page");
+  if (view === "queue" || view === "guide") document.body.classList.add("page");
   else if (!IN_TAURI) Object.assign(document.body.style, { background: "#3a3d42", padding: "24px", overflow: "visible" });
   // A language change re-renders every window with the new strings.
   void on("fa://lang", () => location.reload());

@@ -181,7 +181,7 @@ export function listen(event: string, handler: (p: unknown) => void) {
 export async function invoke(cmd: string, args: Record<string, unknown>): Promise<unknown> {
   switch (cmd) {
     case "boot":
-      return { lang, strings: strings[lang], version: "0.4.0", settings: {} };
+      return { lang, strings: strings[lang], version: "0.5.0", settings: {} };
     case "hud_view":
       return hud();
     case "active_task":
@@ -210,7 +210,7 @@ export async function invoke(cmd: string, args: Record<string, unknown>): Promis
         },
         pets: [{ id: "blob", name: "Blob" }],
         pets_dir: "C:\\Users\\you\\.codex\\pets",
-        version: "0.4.0",
+        version: "0.5.0",
         windows: true,
         calendar: { count: 3, checked: "10:42", error: "", next: { time: "14:00", title: ID ? "Rapat klien SSL" : "Client SSL call" } },
       };

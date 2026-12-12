@@ -18,6 +18,7 @@ Lightweight desktop focus & task companion for **Windows and Linux** (**Python 3
 - **Focus stats & streak** *(desktop app)* — a `Stats` tab with focus time for the last 14 days, detours, finished support/major tasks, top detours and where your focus went. Sessions of 10+ minutes without an overlay build a streak; the pet cheers at 3, 5, 10…
 - **Calendar reminders** *(desktop app)* — paste your calendar's private iCal (ICS) address in Settings: the HUD shows the next event, warns N minutes before (default 10), pauses focus when it starts, and trims the timebox so it ends before the meeting.
 - **BB threads → Inbox** *(desktop app)* — every new BB thread becomes an Inbox task linked to the thread (once per thread); when the thread finishes, its task gets a "check the BB result" step.
+- **Built-in guide** *(desktop app)* — a short tour opens on the first launch (and a "what's new" page after each update) covering capture, the HUD, Sela, the detour guard, calendar, BB and stats. Reopen it from the tray menu → Guide, Settings → Open the guide, or `focus-anchor --guide`.
 - **English & Bahasa Indonesia** — follows the system language by default; switch anytime in Settings.
 - **Windows extras** — tray icon, global shortcut (`Ctrl+Alt+T` capture, `Ctrl+Alt+Shift+T` interrupt; configurable), Start Menu entry and optional autostart.
 

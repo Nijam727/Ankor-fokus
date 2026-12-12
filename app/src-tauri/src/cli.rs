@@ -12,6 +12,8 @@ pub enum Action {
     Queue,
     /// Queue window opened on a tab: "stats" | "settings" | "inbox" | "done".
     QueueTab(&'static str),
+    /// The built-in guide window.
+    Guide,
     Show,
     Quit,
 }
@@ -30,6 +32,7 @@ USAGE: focus-anchor [FLAG]
   --queue           open the queue window
   --stats           open the queue on the Stats tab
   --settings        open the queue on the Settings tab
+  --guide           open the built-in guide
   --status          print the active #1 task
   --week            print this week's completed tasks as Markdown
   --lang auto|en|id language for --status / --week
@@ -46,6 +49,7 @@ pub fn action_from_args<'a>(args: impl Iterator<Item = &'a str>) -> Option<Actio
             "--queue" => Some(Action::Queue),
             "--stats" => Some(Action::QueueTab("stats")),
             "--settings" => Some(Action::QueueTab("settings")),
+            "--guide" => Some(Action::Guide),
             "--quit" => Some(Action::Quit),
             "--show" => Some(Action::Show),
             _ => action,

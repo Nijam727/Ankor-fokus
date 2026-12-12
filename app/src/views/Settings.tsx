@@ -173,6 +173,7 @@ export default function Settings() {
           <span class="muted">{t("settings.version", { v: view()!.version })}</span>
           <div class="row">
             <Btn icon="download" label={t("settings.check_update")} onClick={() => void checkUpdate()} />
+            <Btn variant="ghost" icon="notes" label={t("settings.open_guide")} onClick={() => void call("open_window", { kind: "guide", params: {} })} />
             <Show when={update()?.version}>
               <Btn
                 variant="primary"
