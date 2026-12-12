@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use focus_anchor_core::bb::BBThread;
 use focus_anchor_core::i18n::{all_strings, current_language, tr};
 use focus_anchor_core::pets::discover_pets;
+use focus_anchor_core::quick::{parse_quick as parse_quick_text, QuickParse};
 use focus_anchor_core::store::{extract_thread_id, iso_week_label, local_now, start_of_today, start_of_week};
-use focus_anchor_core::{Subtask, Task, TaskThreadLink};
+use focus_anchor_core::{Stats, Subtask, Task, TaskThreadLink};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
@@ -186,8 +187,12 @@ pub async fn update_task(
     next_step: Option<String>,
     due_time: Option<String>,
     description: Option<String>,
+    allowed_apps: Option<String>,
 ) -> Res<()> {
     ctl.act(&app, |i, _| {
+        if let Some(apps) = allowed_apps.as_deref() {
+            i.store.set_allowed_apps(id, apps).map_err(err)?;
+        }
         i.store
             .update_task(
                 id,
@@ -200,6 +205,12 @@ pub async fn update_task(
             .map(|_| ())
             .map_err(err)
     })
+}
+
+/// Apps seen in the foreground recently (newest first), to fill a task's allow list.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn recent_apps(ctl: State<'_, Controller>) -> Res<Vec<String>> {
+    Ok(ctl.lock().recent_apps.clone())
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -389,9 +400,25 @@ pub async fn queue_op(app: AppHandle, ctl: State<'_, Controller>, op: String, id
     })
 }
 
+/// Natural-language parse for the live preview under capture fields.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn parse_quick(text: String) -> Res<QuickParse> {
+    Ok(parse_quick_text(&text))
+}
+
+/// Queue bar: "balas tiket SSL jam 14 #support" -> title, kind, time, inbox or interrupt.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn quick_add(app: AppHandle, ctl: State<'_, Controller>, title: String, kind: String) -> Res<()> {
-    ctl.act(&app, |i, _| i.store.add_task(&title, &kind, "", "today", "", false, "").map(|_| ()).map_err(err))
+    let p = parse_quick_text(&title);
+    let text = if p.title.is_empty() { title.trim().to_string() } else { p.title.clone() };
+    let kind = p.kind.clone().unwrap_or(kind);
+    let due = p.due_time.clone().unwrap_or_default();
+    ctl.act(&app, |i, _| i.capture_task(&text, &kind, "", &due, "", p.sela, p.inbox))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn stats_view(ctl: State<'_, Controller>) -> Res<Stats> {
+    ctl.lock().store.stats(local_now(), 14).map_err(err)
 }
 
 fn markdown(ctl: &Controller, scope: &str) -> Res<String> {
@@ -435,7 +462,21 @@ pub async fn settings_view(ctl: State<'_, Controller>) -> Res<Value> {
         "pets_dir": focus_anchor_core::paths::pets_dir().display().to_string(),
         "version": env!("CARGO_PKG_VERSION"),
         "windows": cfg!(windows),
+        "calendar": calendar_info(&inner),
     }))
+}
+
+fn calendar_info(inner: &crate::controller::Inner) -> Value {
+    let now = local_now();
+    let day = now + chrono::Duration::hours(24);
+    let upcoming = inner.calendar.iter().filter(|e| e.end > now && e.start < day).count();
+    let next = inner.next_event().map(|e| json!({ "time": e.start.format("%H:%M").to_string(), "title": e.title }));
+    json!({
+        "count": upcoming,
+        "checked": inner.calendar_checked,
+        "error": inner.calendar_error,
+        "next": next,
+    })
 }
 
 #[tauri::command(rename_all = "snake_case")]

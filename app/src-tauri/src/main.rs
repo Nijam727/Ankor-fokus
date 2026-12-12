@@ -97,6 +97,10 @@ fn main() {
             commands::done_view,
             commands::queue_op,
             commands::quick_add,
+            commands::parse_quick,
+            commands::stats_view,
+            commands::recent_apps,
+            commands::ui_log,
             commands::copy_markdown,
             commands::export_markdown,
             commands::settings_view,
@@ -157,6 +161,39 @@ fn main() {
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_secs(1));
                 tick_handle.state::<Controller>().tick(&tick_handle);
+            });
+
+            // Calendar (ICS) poller: every 10 minutes, or right after the URL changes.
+            let cal_handle = handle.clone();
+            std::thread::spawn(move || {
+                let mut last: Option<std::time::Instant> = None;
+                loop {
+                    let (url, dirty) = {
+                        let ctl = cal_handle.state::<Controller>();
+                        let inner = ctl.lock();
+                        (inner.store.get_setting("calendar_ics_url"), inner.calendar_dirty)
+                    };
+                    let due = dirty || last.map(|t| t.elapsed() > Duration::from_secs(600)).unwrap_or(true);
+                    if due {
+                        last = Some(std::time::Instant::now());
+                        let result = if url.trim().is_empty() { Ok(Vec::new()) } else { calendar_io::fetch(&url) };
+                        let ctl = cal_handle.state::<Controller>();
+                        {
+                            let mut inner = ctl.lock();
+                            inner.calendar_dirty = false;
+                            inner.calendar_checked = focus_anchor_core::store::local_now().format("%H:%M").to_string();
+                            match result {
+                                Ok(events) => {
+                                    inner.calendar = events;
+                                    inner.calendar_error.clear();
+                                }
+                                Err(e) => inner.calendar_error = e,
+                            }
+                        }
+                        ctl.broadcast(&cal_handle, false);
+                    }
+                    std::thread::sleep(Duration::from_secs(5));
+                }
             });
 
             // BB bridge watcher.
