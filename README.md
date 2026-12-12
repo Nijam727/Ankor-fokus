@@ -1,5 +1,7 @@
 # Focus Anchor
 
+> Based on [siluthfi/focus-anchor](https://github.com/siluthfi/focus-anchor) (MIT), with a Windows desktop app (Tauri 2 + Rust) and a PySide6 port.
+
 Lightweight desktop focus & task companion for **Windows and Linux** (**Python 3 + Qt/PySide6 + SQLite**), built for developers juggling major multi-session work and frequent small support tasks.
 
 ## Features
@@ -22,7 +24,7 @@ Lightweight desktop focus & task companion for **Windows and Linux** (**Python 3
 
 ## Install — Windows (desktop app, recommended)
 
-Download `Focus Anchor_<version>_x64-setup.exe` from the [Releases](https://github.com/siluthfi/focus-anchor/releases) page and run it. It installs per user (no admin), adds a Start Menu entry, and updates itself from GitHub Releases (**Settings → Check for updates**).
+Download `Focus Anchor_<version>_x64-setup.exe` from the [Releases](https://github.com/Nijam727/Ankor-fokus/releases) page and run it. It installs per user (no admin), adds a Start Menu entry, and updates itself from GitHub Releases (**Settings → Check for updates**).
 
 The desktop app (`app/`) is a **Tauri 2** build: a Rust core (`app/src-tauri/core`) with the same SQLite schema as the Python version, and a SolidJS UI rendered by the WebView2 runtime that ships with Windows 10/11. The installer is a few MB and needs no Python. Your existing `%LOCALAPPDATA%\focus-anchor\data.db` is picked up as is.
 
@@ -33,8 +35,8 @@ The same executable takes the CLI flags below (`focus-anchor.exe --status`, `--w
 ## Install — Windows (Python version)
 
 ```powershell
-git clone https://github.com/siluthfi/focus-anchor.git
-cd focus-anchor
+git clone https://github.com/Nijam727/Ankor-fokus.git
+cd Ankor-fokus
 powershell -ExecutionPolicy Bypass -File .\install.ps1            # add -Autostart to start at sign-in
 ```
 
@@ -43,8 +45,8 @@ This creates a private virtual environment in `%LOCALAPPDATA%\focus-anchor\venv`
 ## Install — Linux
 
 ```bash
-git clone https://github.com/siluthfi/focus-anchor.git
-cd focus-anchor
+git clone https://github.com/Nijam727/Ankor-fokus.git
+cd Ankor-fokus
 ./install.sh                  # needs python3-venv
 ./scripts/setup-shortcut.sh   # optional GNOME shortcut: Super+Shift+T -> quick capture
 ```
