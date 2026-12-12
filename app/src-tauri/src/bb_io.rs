@@ -60,14 +60,8 @@ fn post_plugin(ep: &Endpoint, payload: &Value, timeout: Duration) -> String {
         ep.url, ep.token, escaped
     );
     let mut cmd = Command::new("ssh");
-    cmd.args([
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=4",
-        &ep.ssh_host,
-        &format!("curl -sS -m {} -K -", timeout.as_secs().max(1)),
-    ])
+    let remote = format!("curl -sS -m {} -K -", timeout.as_secs().max(1));
+    cmd.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=4", ep.ssh_host.as_str(), remote.as_str()])
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
