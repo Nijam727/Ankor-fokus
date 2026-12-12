@@ -17,6 +17,17 @@ impl WindowInfo {
         WindowInfo { window_id, wm_class: wm_class.into(), title: title.into(), pid: 0 }
     }
 
+    /// Short app label: the exe name on Windows ("chrome"), the WM_CLASS on X11.
+    pub fn app_name(&self) -> String {
+        let first = self.wm_class.split_whitespace().next().unwrap_or("");
+        let name = first.trim_end_matches(".exe").trim_end_matches(".EXE");
+        if name.is_empty() {
+            self.title.chars().take(24).collect::<String>().to_lowercase()
+        } else {
+            name.to_lowercase()
+        }
+    }
+
     pub fn searchable_text(&self) -> String {
         format!("{} {}", self.wm_class, self.title).to_lowercase()
     }
@@ -29,6 +40,10 @@ pub struct GuardConfig {
     pub entertainment_detour_seconds: i64,
     pub chat_keywords: Vec<String>,
     pub entertainment_keywords: Vec<String>,
+    /// Seconds allowed outside the active task's app list before the overlay fires.
+    pub offtask_detour_seconds: i64,
+    /// The active task's allowed app keywords; empty = every non-distracting app is work.
+    pub allowed_apps: Vec<String>,
 }
 
 impl Default for GuardConfig {
@@ -42,6 +57,8 @@ impl Default for GuardConfig {
             entertainment_keywords: words(
                 "youtube,tiktok,instagram,twitter,x.com,reddit,facebook,netflix,twitch,shorts",
             ),
+            offtask_detour_seconds: 60,
+            allowed_apps: Vec::new(),
         }
     }
 }
@@ -59,7 +76,7 @@ pub enum GuardState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GuardTick {
     pub state: GuardState,
-    /// "" | "chat" | "entertainment"
+    /// "" | "chat" | "entertainment" | "offtask"
     pub category: String,
     pub remaining_seconds: i64,
     pub elapsed_seconds: i64,
@@ -114,6 +131,10 @@ impl DetourGuard {
                 return ("chat", kw.clone());
             }
         }
+        let allowed: Vec<&String> = self.config.allowed_apps.iter().filter(|a| !a.is_empty()).collect();
+        if !allowed.is_empty() && !allowed.iter().any(|a| text.contains(a.as_str())) {
+            return ("offtask", window.app_name());
+        }
         ("work", String::new())
     }
 
@@ -167,10 +188,10 @@ impl DetourGuard {
             self.overlay_triggered = false;
         }
 
-        let limit = if category == "chat" {
-            self.config.chat_detour_seconds
-        } else {
-            self.config.entertainment_detour_seconds
+        let limit = match category {
+            "chat" => self.config.chat_detour_seconds,
+            "offtask" => self.config.offtask_detour_seconds,
+            _ => self.config.entertainment_detour_seconds,
         };
         let elapsed = (now - self.detour_started_at.unwrap_or(now)).max(0.0) as i64;
         let remaining = (limit - elapsed).max(0);
@@ -228,6 +249,24 @@ mod tests {
         assert_eq!(g.tick(10.0, Some(work), false, true).state, GuardState::Work);
         let again = g.tick(15.0, Some(yt), false, true);
         assert_eq!((again.state, again.remaining_seconds), (GuardState::Detour, 20));
+    }
+
+    #[test]
+    fn allowed_apps_turn_other_apps_into_offtask() {
+        let (work, wa, _) = wins();
+        let mut cfg = GuardConfig::default();
+        cfg.allowed_apps = vec!["code".into(), "terminal".into()];
+        let mut g = DetourGuard::new(cfg);
+        assert_eq!(g.tick(0.0, Some(work), false, true).state, GuardState::Work);
+        let docs = WindowInfo::new(0x400, "chrome.exe Chrome_WidgetWin_1", "Tauri docs - Google Chrome");
+        let r = g.tick(1.0, Some(docs.clone()), false, true);
+        assert_eq!((r.state, r.category.as_str(), r.matched_keyword.as_str()), (GuardState::Detour, "offtask", "chrome"));
+        assert_eq!(g.tick(61.0, Some(docs.clone()), false, true).state, GuardState::TriggerOverlay);
+        // Chat rules still win over the allow list.
+        assert_eq!(g.tick(62.0, Some(wa), false, true).category, "chat");
+        // No list: the same window is work.
+        g.config.allowed_apps.clear();
+        assert_eq!(g.tick(63.0, Some(docs), false, true).state, GuardState::Work);
     }
 
     #[test]

@@ -2,7 +2,7 @@ name: Desktop app (Tauri)
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
     tags: ["v*"]
     paths: ["app/**", ".github/workflows/desktop.yml"]
   pull_request:

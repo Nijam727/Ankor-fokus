@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bb_io;
+mod calendar_io;
 mod cli;
 mod commands;
 mod controller;

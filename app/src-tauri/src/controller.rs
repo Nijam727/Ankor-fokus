@@ -2,11 +2,13 @@
 //! `FocusAnchorApp`, but every side effect that touches windows is returned as an `Effect`
 //! and executed after the state lock is released, so the event loop can never deadlock on it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use focus_anchor_core::bb::{BBSnapshot, BBThread};
+use focus_anchor_core::calendar::CalEvent;
+use focus_anchor_core::store::local_now;
 use focus_anchor_core::i18n::{set_language, tr};
 use focus_anchor_core::pets::discover_pets;
 use focus_anchor_core::{DetourGuard, GuardConfig, GuardState, Store, Subtask, Task, TaskThreadLink};
@@ -45,6 +47,9 @@ pub struct HudView {
     pub can_return: bool,
     pub compact: bool,
     pub pet_visible: bool,
+    /// "14:00 Standup" when a calendar event starts within 3 hours, else "".
+    pub next_event: String,
+    pub streak: i64,
 }
 
 #[derive(Serialize, Clone, PartialEq)]
@@ -68,6 +73,25 @@ fn clip(text: &str, n: usize) -> String {
     text.chars().take(n).collect()
 }
 
+struct FocusLog {
+    id: i64,
+    task_id: Option<i64>,
+    secs: f64,
+    flushed: Instant,
+}
+
+struct DetourLog {
+    id: i64,
+    key: String,
+    secs: f64,
+}
+
+/// Seconds of wall time credited per tick at most, so a laptop waking from sleep
+/// does not log hours of "focus".
+const MAX_TICK_CREDIT: f64 = 5.0;
+/// A focus session must last this long to extend the streak.
+const STREAK_MIN_SECONDS: i64 = 600;
+
 pub struct Inner {
     pub store: Store,
     pub guard: DetourGuard,
@@ -85,6 +109,15 @@ pub struct Inner {
     pet_state: String,
     running_cards: Vec<PetCard>,
     pending_pos: HashMap<&'static str, (f64, f64, Instant)>,
+    focus_log: Option<FocusLog>,
+    detour_log: Option<DetourLog>,
+    session_overlay: bool,
+    pub recent_apps: Vec<String>,
+    pub calendar: Vec<CalEvent>,
+    pub calendar_checked: String,
+    pub calendar_error: String,
+    pub calendar_dirty: bool,
+    warned: HashSet<String>,
 }
 
 impl Inner {
@@ -109,6 +142,15 @@ impl Inner {
             pet_state: "idle".into(),
             running_cards: Vec::new(),
             pending_pos: HashMap::new(),
+            focus_log: None,
+            detour_log: None,
+            session_overlay: false,
+            recent_apps: Vec::new(),
+            calendar: Vec::new(),
+            calendar_checked: String::new(),
+            calendar_error: String::new(),
+            calendar_dirty: true,
+            warned: HashSet::new(),
         };
         inner.timebox_remaining = inner.timebox_seconds() as f64;
         inner
@@ -173,7 +215,150 @@ impl Inner {
             focus_running: self.focus_running,
             compact: self.compact,
             pet_visible: self.pet_visible,
+            next_event: self.next_event_label(),
+            streak: self.store.get_setting("focus_streak").trim().parse().unwrap_or(0),
         }
+    }
+
+    // ------------------------------------------------------------------ calendar
+
+    pub fn next_event(&self) -> Option<CalEvent> {
+        let now = local_now();
+        self.calendar.iter().find(|e| e.start > now).cloned()
+    }
+
+    fn next_event_label(&self) -> String {
+        match self.next_event() {
+            Some(e) if e.start - local_now() <= chrono::Duration::hours(3) => {
+                format!("{} {}", e.start.format("%H:%M"), clip(&e.title, 32))
+            }
+            _ => String::new(),
+        }
+    }
+
+    fn check_calendar(&mut self, fx: &mut Vec<Effect>) {
+        if self.calendar.is_empty() {
+            return;
+        }
+        let now = local_now();
+        let lead = self.store.get_int_setting("calendar_lead_minutes", 10).min(240);
+        let soon: Vec<CalEvent> = self
+            .calendar
+            .iter()
+            .filter(|e| e.end > now && e.start <= now + chrono::Duration::minutes(lead))
+            .cloned()
+            .collect();
+        for ev in soon {
+            let secs = (ev.start - now).num_seconds();
+            let title = clip(&ev.title, 48);
+            if secs > 0 && self.warned.insert(format!("soon:{}", ev.key())) {
+                let mins = ((secs + 59) / 60).to_string();
+                self.flash(tr("banner.event_soon", &[("title", &title), ("n", &mins)]), 12.0);
+                if self.pet_visible {
+                    fx.push(self.pet_reaction("waving", tr("pet.event_soon", &[("title", &title), ("n", &mins)]), 3.0, 10.0, "info"));
+                }
+            } else if secs <= 0 && secs > -120 && self.warned.insert(format!("now:{}", ev.key())) {
+                self.focus_running = false;
+                self.guard.reset_detour();
+                self.detour = None;
+                self.flash(tr("banner.event_now", &[("title", &title)]), 12.0);
+                if self.pet_visible {
+                    fx.push(self.pet_reaction("waving", tr("banner.event_now", &[("title", &title)]), 3.0, 10.0, "info"));
+                }
+            }
+        }
+        if self.warned.len() > 500 {
+            self.warned.clear();
+        }
+    }
+
+    /// End the timebox a minute before the next event when it would run into it.
+    fn trim_timebox_for_event(&mut self) {
+        let Some(ev) = self.next_event() else { return };
+        let until = (ev.start - local_now()).num_seconds() as f64 - 60.0;
+        if until > 0.0 && until < self.timebox_remaining {
+            self.timebox_remaining = until.max(60.0);
+            let time = ev.start.format("%H:%M").to_string();
+            self.flash(tr("banner.timebox_trimmed", &[("time", &time), ("title", &clip(&ev.title, 32))]), 6.0);
+        }
+    }
+
+    // ------------------------------------------------------------------ focus log, detours, streak
+
+    fn track_focus(&mut self, dt: f64, fx: &mut Vec<Effect>) {
+        let task_id = if self.focus_running { self.active().map(|t| t.id) } else { None };
+        let close = self.focus_log.as_ref().map(|l| !self.focus_running || l.task_id != task_id).unwrap_or(false);
+        if close {
+            self.end_focus_log(fx);
+        }
+        if !self.focus_running {
+            return;
+        }
+        if self.focus_log.is_none() {
+            if let Ok(id) = self.store.log_start("focus", task_id, "", "") {
+                self.focus_log = Some(FocusLog { id, task_id, secs: 0.0, flushed: Instant::now() });
+                self.session_overlay = false;
+            }
+        }
+        if let Some(log) = self.focus_log.as_mut() {
+            log.secs += dt.min(MAX_TICK_CREDIT);
+            if log.flushed.elapsed() > Duration::from_secs(30) {
+                log.flushed = Instant::now();
+                let _ = self.store.log_set_seconds(log.id, log.secs.round() as i64);
+            }
+        }
+    }
+
+    fn end_focus_log(&mut self, fx: &mut Vec<Effect>) {
+        let Some(log) = self.focus_log.take() else { return };
+        let secs = log.secs.round() as i64;
+        let _ = self.store.log_set_seconds(log.id, secs);
+        if secs >= STREAK_MIN_SECONDS && !self.session_overlay {
+            let streak = self.store.get_setting("focus_streak").trim().parse::<i64>().unwrap_or(0) + 1;
+            let best = self.store.get_setting("focus_streak_best").trim().parse::<i64>().unwrap_or(0);
+            let _ = self.store.set_setting("focus_streak", &streak.to_string());
+            if streak > best {
+                let _ = self.store.set_setting("focus_streak_best", &streak.to_string());
+            }
+            if streak == 3 || (streak >= 5 && streak % 5 == 0) {
+                let msg = tr("pet.streak", &[("n", &streak.to_string())]);
+                if self.pet_visible {
+                    fx.push(self.pet_reaction("jumping", msg, 4.0, 8.0, "done"));
+                } else {
+                    self.flash(msg, 6.0);
+                }
+            }
+        }
+        self.session_overlay = false;
+    }
+
+    fn track_detour(&mut self, category: &str, keyword: &str, dt: f64) {
+        let key = format!("{category}:{keyword}");
+        if self.detour_log.as_ref().map(|d| d.key != key).unwrap_or(true) {
+            self.end_detour_log();
+            let task_id = self.active().map(|t| t.id);
+            if let Ok(id) = self.store.log_start("detour", task_id, category, keyword) {
+                self.detour_log = Some(DetourLog { id, key, secs: 0.0 });
+            }
+        }
+        if let Some(d) = self.detour_log.as_mut() {
+            d.secs += dt.min(MAX_TICK_CREDIT);
+        }
+    }
+
+    fn end_detour_log(&mut self) {
+        if let Some(d) = self.detour_log.take() {
+            let _ = self.store.log_set_seconds(d.id, d.secs.round() as i64);
+        }
+    }
+
+    fn note_app(&mut self, app: String) {
+        if app.is_empty() || self.recent_apps.first() == Some(&app) {
+            return;
+        }
+        self.recent_apps.retain(|a| *a != app);
+        self.recent_apps.insert(0, app);
+        self.recent_apps.truncate(8);
     }
 
     // ------------------------------------------------------------------ pet
@@ -181,7 +366,7 @@ impl Inner {
     fn sync_pet(&mut self, detour_category: &str, fx: &mut Vec<Effect>) {
         let state = match detour_category {
             "entertainment" => "failed",
-            "chat" => "waiting",
+            "chat" | "offtask" => "waiting",
             _ if !self.bb.active.is_empty() || self.focus_running => "running",
             _ => "idle",
         };
@@ -227,6 +412,7 @@ impl Inner {
             if self.timebox_remaining <= 0.0 {
                 self.timebox_remaining = self.timebox_seconds() as f64;
             }
+            self.trim_timebox_for_event();
             self.focus_running = true;
             self.last_tick = Instant::now();
         } else {
@@ -386,6 +572,9 @@ impl Inner {
             }
         }
 
+        self.track_focus(dt, fx);
+        self.check_calendar(fx);
+
         if self.focus_running {
             self.timebox_remaining = (self.timebox_remaining - dt).max(0.0);
             if self.timebox_remaining <= 0.0 {
@@ -402,8 +591,22 @@ impl Inner {
 
         let window = winsys::get_active_window();
         let is_own = window.as_ref().map(|w| w.pid == std::process::id()).unwrap_or(false);
+        if let (Some(w), false) = (window.as_ref(), is_own) {
+            self.note_app(w.app_name());
+        }
+        self.guard.config.allowed_apps = self
+            .active()
+            .map(|t| t.allowed_apps.split(',').map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect())
+            .unwrap_or_default();
         let secs = self.now_secs();
         let result = self.guard.tick(secs, window, is_own, self.focus_running);
+        match result.state {
+            GuardState::Detour | GuardState::Snoozed | GuardState::TriggerOverlay => {
+                let (cat, kw) = (result.category.clone(), result.matched_keyword.clone());
+                self.track_detour(&cat, &kw, dt);
+            }
+            GuardState::Work | GuardState::Idle => self.end_detour_log(),
+        }
         match result.state {
             GuardState::Work => {
                 if let (Some(task), Some(win)) = (self.active(), result.window.as_ref()) {
@@ -416,7 +619,11 @@ impl Inner {
                 self.sync_pet("", fx);
             }
             GuardState::Detour => {
-                let tag = if result.category == "chat" { tr("hud.detour_chat", &[]) } else { tr("hud.detour_fun", &[]) };
+                let tag = match result.category.as_str() {
+                    "chat" => tr("hud.detour_chat", &[]),
+                    "offtask" => tr("hud.detour_off", &[]),
+                    _ => tr("hud.detour_fun", &[]),
+                };
                 self.detour = Some((format!("{tag} {}", fmt_mmss(result.remaining_seconds)), result.category.clone()));
                 self.sync_pet(&result.category, fx);
             }
@@ -425,6 +632,10 @@ impl Inner {
                 self.sync_pet("chat", fx);
             }
             GuardState::TriggerOverlay => {
+                let task_id = self.active().map(|t| t.id);
+                let _ = self.store.log_start("overlay", task_id, &result.category, &result.matched_keyword);
+                self.session_overlay = true;
+                let _ = self.store.set_setting("focus_streak", "0");
                 self.detour = Some((tr("hud.back_to_work", &[]), result.category.clone()));
                 self.sync_pet(&result.category, fx);
                 fx.push(Effect::Open(
@@ -476,7 +687,22 @@ impl Inner {
                 titles.insert(t.id.clone(), t.title.clone());
             }
         }
-        let changed = !titles.is_empty() && self.store.update_thread_titles(&titles).unwrap_or(0) > 0;
+        let mut changed = !titles.is_empty() && self.store.update_thread_titles(&titles).unwrap_or(0) > 0;
+        if self.store.get_bool_setting("bb_auto_tasks") && self.auto_tasks_from(&snap) {
+            changed = true;
+        }
+        for t in &snap.newly_finished {
+            if let Some(task) = self.store.find_task_for_thread(&t.id).ok().flatten() {
+                if task.completed_at.is_none() {
+                    if task.next_step.trim().is_empty() {
+                        let step = tr("bb.review_step", &[]);
+                        let _ = self.store.update_task(task.id, None, None, Some(step.as_str()), None, None);
+                        changed = true;
+                    }
+                    self.flash(tr("banner.bb_finished", &[("title", &clip(&task.title, 48))]), 8.0);
+                }
+            }
+        }
         let unresolved = self.store.list_unresolved_thread_ids().unwrap_or_default();
         if !unresolved.is_empty() && !self.resolving {
             self.resolving = true;
@@ -498,6 +724,34 @@ impl Inner {
             fx.push(Effect::Pet(json!({ "type": "notice", "item": card, "reaction": "failed", "seconds": 6.0 })));
         }
         changed
+    }
+
+    /// New BB threads become Inbox tasks (once per thread, even if the task is deleted later).
+    fn auto_tasks_from(&mut self, snap: &BBSnapshot) -> bool {
+        let mut added: Vec<String> = Vec::new();
+        for t in &snap.active {
+            let title = t.title.trim();
+            if t.id.is_empty() || title.is_empty() || title == t.id {
+                continue; // wait until the title is known
+            }
+            if self.store.bb_auto_seen(&t.id).unwrap_or(true) {
+                continue;
+            }
+            let _ = self.store.mark_bb_auto_seen(&t.id);
+            if self.store.find_task_for_thread(&t.id).ok().flatten().is_some() {
+                continue;
+            }
+            if let Ok(task) = self.store.add_task(&clip(title, 120), "major", "", "inbox", "", false, "") {
+                let _ = self.store.link_thread(task.id, &t.id, title);
+                added.push(task.title);
+            }
+        }
+        match added.len() {
+            0 => return false,
+            1 => self.flash(tr("banner.bb_added", &[("title", &clip(&added[0], 48))]), 6.0),
+            n => self.flash(tr("banner.bb_added_n", &[("n", &n.to_string())]), 6.0),
+        }
+        true
     }
 
     pub fn apply_resolved(&mut self, titles: &HashMap<String, String>) -> bool {
@@ -544,13 +798,21 @@ impl Inner {
             "language",
             "capture_hotkey",
             "autostart",
+            "offtask_detour_seconds",
+            "bb_auto_tasks",
+            "calendar_ics_url",
+            "calendar_lead_minutes",
         ];
+        let old_ics = self.store.get_setting("calendar_ics_url");
         for (k, v) in values {
             if allowed.contains(&k.as_str()) && !(k == "pet_id" && v.is_empty()) {
                 let _ = self.store.set_setting(k, v.trim());
             }
         }
         self.guard.update_config(guard_config(&self.store));
+        if self.store.get_setting("calendar_ics_url") != old_ics {
+            self.calendar_dirty = true;
+        }
         if !self.focus_running {
             self.timebox_remaining = self.timebox_seconds() as f64;
         }
@@ -583,6 +845,8 @@ pub fn guard_config(store: &Store) -> GuardConfig {
         entertainment_detour_seconds: store.get_int_setting("entertainment_detour_seconds", 20),
         chat_keywords: store.get_keywords("chat_keywords"),
         entertainment_keywords: store.get_keywords("entertainment_keywords"),
+        offtask_detour_seconds: store.get_int_setting("offtask_detour_seconds", 60),
+        allowed_apps: Vec::new(),
     }
 }
 

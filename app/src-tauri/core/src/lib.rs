@@ -5,11 +5,13 @@
 //! the detour guard state machine, BB bridge parsing, Codex pet discovery and the EN/ID strings.
 
 pub mod bb;
+pub mod calendar;
 pub mod guard;
 pub mod i18n;
 pub mod paths;
 pub mod pets;
+pub mod quick;
 pub mod store;
 
 pub use guard::{DetourGuard, GuardConfig, GuardState, GuardTick, WindowInfo};
-pub use store::{Store, Subtask, Task, TaskThreadLink};
+pub use store::{Stats, Store, Subtask, Task, TaskThreadLink};

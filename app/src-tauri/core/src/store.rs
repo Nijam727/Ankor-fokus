@@ -35,6 +35,12 @@ pub fn default_settings() -> Vec<(&'static str, &'static str)> {
         ("hud_compact", "0"),
         ("pet_pos", ""),
         ("autostart", "0"),
+        ("offtask_detour_seconds", "60"),
+        ("bb_auto_tasks", "1"),
+        ("calendar_ics_url", ""),
+        ("calendar_lead_minutes", "10"),
+        ("focus_streak", "0"),
+        ("focus_streak_best", "0"),
     ]
 }
 
@@ -55,6 +61,8 @@ pub struct Task {
     pub done_problem: String,
     pub done_solution: String,
     pub done_action: String,
+    /// Comma-separated app/window keywords allowed while focusing on this task ("" = any).
+    pub allowed_apps: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -74,6 +82,46 @@ pub struct Subtask {
     pub is_done: bool,
     pub created_at: String,
     pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DayStat {
+    pub date: String,
+    pub focus_seconds: i64,
+    pub detours: i64,
+    pub detour_seconds: i64,
+    pub overlays: i64,
+    pub done_support: i64,
+    pub done_major: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Distraction {
+    pub keyword: String,
+    pub category: String,
+    pub count: i64,
+    pub seconds: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TaskFocus {
+    pub task_id: i64,
+    pub title: String,
+    pub seconds: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Stats {
+    /// One entry per day, oldest first.
+    pub days: Vec<DayStat>,
+    pub today: DayStat,
+    pub week: DayStat,
+    /// This week's most frequent detours.
+    pub distractions: Vec<Distraction>,
+    /// This week's tasks by focus time.
+    pub tasks: Vec<TaskFocus>,
+    pub streak: i64,
+    pub best_streak: i64,
 }
 
 /// Extract a BB thread id from a raw id, `@thread:thr_…`, or a getbb.app URL.
@@ -144,6 +192,7 @@ fn row_to_task(row: &Row) -> Result<Task> {
         done_problem: row.get("done_problem")?,
         done_solution: row.get("done_solution")?,
         done_action: row.get("done_action")?,
+        allowed_apps: row.get("allowed_apps")?,
     })
 }
 
@@ -234,6 +283,20 @@ impl Store {
                 UNIQUE(task_id, thread_id),
                 FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS focus_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER,
+                kind TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                keyword TEXT NOT NULL DEFAULT '',
+                started_at TEXT NOT NULL,
+                seconds INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS focus_log_started ON focus_log(started_at);
+            CREATE TABLE IF NOT EXISTS bb_auto_seen (
+                thread_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS subtasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 task_id INTEGER NOT NULL,
@@ -251,7 +314,7 @@ impl Store {
             let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
             rows.collect::<Result<_>>()?
         };
-        for col in ["description", "done_problem", "done_solution", "done_action"] {
+        for col in ["description", "done_problem", "done_solution", "done_action", "allowed_apps"] {
             if !cols.iter().any(|c| c == col) {
                 self.conn
                     .execute(&format!("ALTER TABLE tasks ADD COLUMN {col} TEXT NOT NULL DEFAULT ''"), [])?;
@@ -440,6 +503,148 @@ impl Store {
             self.conn.execute(&sql, args.as_slice())?;
         }
         self.get_task(id)
+    }
+
+    /// Normalised comma list of app keywords allowed while focusing on this task.
+    pub fn set_allowed_apps(&self, id: i64, apps: &str) -> Result<()> {
+        let clean: Vec<String> =
+            apps.split(',').map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
+        self.conn.execute("UPDATE tasks SET allowed_apps = ?1 WHERE id = ?2", params![clean.join(", "), id])?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ focus log & stats
+
+    /// Start a log row: kind "focus" | "detour" | "overlay". Returns its id.
+    pub fn log_start(&self, kind: &str, task_id: Option<i64>, category: &str, keyword: &str) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO focus_log (task_id, kind, category, keyword, started_at, seconds) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+            params![task_id, kind, category, keyword, now_iso()],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn log_set_seconds(&self, id: i64, seconds: i64) -> Result<()> {
+        self.conn.execute("UPDATE focus_log SET seconds = ?1 WHERE id = ?2", params![seconds.max(0), id])?;
+        Ok(())
+    }
+
+    pub fn stats(&self, now: NaiveDateTime, days: i64) -> Result<Stats> {
+        let days = days.clamp(1, 366);
+        let first = start_of_today(now) - chrono::Duration::days(days - 1);
+        let week_start = start_of_week(now);
+        let since = iso(&first.min(week_start));
+        let mut by_day: BTreeMap<String, DayStat> = BTreeMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT substr(started_at, 1, 10), kind, COUNT(*), COALESCE(SUM(seconds), 0) \
+                 FROM focus_log WHERE started_at >= ?1 GROUP BY 1, 2",
+            )?;
+            let rows = stmt.query_map([&since], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+            })?;
+            for (day, kind, n, secs) in rows.flatten() {
+                let d = by_day.entry(day.clone()).or_insert_with(|| DayStat { date: day, ..Default::default() });
+                match kind.as_str() {
+                    "focus" => d.focus_seconds += secs,
+                    "detour" => {
+                        d.detours += n;
+                        d.detour_seconds += secs;
+                    }
+                    "overlay" => d.overlays += n,
+                    _ => {}
+                }
+            }
+        }
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT substr(completed_at, 1, 10), kind, COUNT(*) FROM tasks \
+                 WHERE completed_at IS NOT NULL AND completed_at >= ?1 GROUP BY 1, 2",
+            )?;
+            let rows = stmt.query_map([&since], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
+            })?;
+            for (day, kind, n) in rows.flatten() {
+                let d = by_day.entry(day.clone()).or_insert_with(|| DayStat { date: day, ..Default::default() });
+                if kind == "major" {
+                    d.done_major += n;
+                } else {
+                    d.done_support += n;
+                }
+            }
+        }
+        let fold = |from: NaiveDateTime, label: &str| {
+            let key = iso(&from)[..10].to_string();
+            let mut acc = DayStat { date: label.to_string(), ..Default::default() };
+            for d in by_day.range(key..).map(|(_, d)| d) {
+                acc.focus_seconds += d.focus_seconds;
+                acc.detours += d.detours;
+                acc.detour_seconds += d.detour_seconds;
+                acc.overlays += d.overlays;
+                acc.done_support += d.done_support;
+                acc.done_major += d.done_major;
+            }
+            acc
+        };
+        let today = fold(start_of_today(now), "today");
+        let week = fold(week_start, "week");
+        let series: Vec<DayStat> = (0..days)
+            .map(|i| {
+                let date = (first + chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
+                by_day.get(&date).cloned().unwrap_or(DayStat { date, ..Default::default() })
+            })
+            .collect();
+
+        let week_iso = iso(&week_start);
+        let distractions = {
+            let mut stmt = self.conn.prepare(
+                "SELECT keyword, category, COUNT(*), COALESCE(SUM(seconds), 0) FROM focus_log \
+                 WHERE kind = 'detour' AND started_at >= ?1 GROUP BY keyword, category ORDER BY 3 DESC, 4 DESC LIMIT 6",
+            )?;
+            let rows = stmt.query_map([&week_iso], |r| {
+                Ok(Distraction { keyword: r.get(0)?, category: r.get(1)?, count: r.get(2)?, seconds: r.get(3)? })
+            })?;
+            rows.flatten().collect()
+        };
+        let tasks = {
+            let mut stmt = self.conn.prepare(
+                "SELECT l.task_id, COALESCE(t.title, ''), SUM(l.seconds) FROM focus_log l \
+                 LEFT JOIN tasks t ON t.id = l.task_id \
+                 WHERE l.kind = 'focus' AND l.task_id IS NOT NULL AND l.started_at >= ?1 \
+                 GROUP BY l.task_id HAVING SUM(l.seconds) > 0 ORDER BY 3 DESC LIMIT 6",
+            )?;
+            let rows = stmt.query_map([&week_iso], |r| {
+                Ok(TaskFocus { task_id: r.get(0)?, title: r.get(1)?, seconds: r.get(2)? })
+            })?;
+            rows.flatten().collect()
+        };
+        Ok(Stats {
+            days: series,
+            today,
+            week,
+            distractions,
+            tasks,
+            streak: self.get_setting("focus_streak").trim().parse().unwrap_or(0),
+            best_streak: self.get_setting("focus_streak_best").trim().parse().unwrap_or(0),
+        })
+    }
+
+    // ------------------------------------------------------------------ BB auto tasks
+
+    pub fn bb_auto_seen(&self, thread_id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM bb_auto_seen WHERE thread_id = ?1", [thread_id], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    pub fn mark_bb_auto_seen(&self, thread_id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO bb_auto_seen (thread_id, created_at) VALUES (?1, ?2)",
+            params![thread_id, now_iso()],
+        )?;
+        Ok(())
     }
 
     pub fn update_done_notes(&self, id: i64, problem: &str, solution: &str, action: &str) -> Result<Option<Task>> {
@@ -810,6 +1015,42 @@ mod tests {
 
     fn add(s: &Store, title: &str, kind: &str) -> Task {
         s.add_task(title, kind, "", "today", "", false, "").unwrap()
+    }
+
+    #[test]
+    fn stats_sum_focus_detours_and_done() {
+        let (_d, s) = store();
+        let a = add(&s, "Upgrade OJS", "major");
+        let b = add(&s, "Reply SSL ticket", "support");
+        let f = s.log_start("focus", Some(a.id), "", "").unwrap();
+        s.log_set_seconds(f, 1500).unwrap();
+        let d = s.log_start("detour", Some(a.id), "entertainment", "youtube").unwrap();
+        s.log_set_seconds(d, 40).unwrap();
+        s.log_start("detour", Some(a.id), "entertainment", "youtube").unwrap();
+        s.log_start("overlay", Some(a.id), "entertainment", "youtube").unwrap();
+        s.complete_task(b.id).unwrap();
+        s.set_allowed_apps(a.id, " Code, TERMINAL ,, ").unwrap();
+        assert_eq!(s.get_task(a.id).unwrap().unwrap().allowed_apps, "code, terminal");
+
+        let st = s.stats(local_now(), 14).unwrap();
+        assert_eq!(st.days.len(), 14);
+        assert_eq!(st.today.focus_seconds, 1500);
+        assert_eq!((st.today.detours, st.today.detour_seconds, st.today.overlays), (2, 40, 1));
+        assert_eq!((st.today.done_support, st.today.done_major), (1, 0));
+        assert_eq!(st.days.last().unwrap().focus_seconds, 1500);
+        assert_eq!(st.week.focus_seconds, 1500);
+        assert_eq!(st.distractions[0].keyword, "youtube");
+        assert_eq!(st.distractions[0].count, 2);
+        assert_eq!(st.tasks[0].title, "Upgrade OJS");
+    }
+
+    #[test]
+    fn bb_auto_seen_is_remembered() {
+        let (_d, s) = store();
+        assert!(!s.bb_auto_seen("thr_x").unwrap());
+        s.mark_bb_auto_seen("thr_x").unwrap();
+        s.mark_bb_auto_seen("thr_x").unwrap();
+        assert!(s.bb_auto_seen("thr_x").unwrap());
     }
 
     #[test]
