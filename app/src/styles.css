@@ -171,3 +171,34 @@ svg.ic { flex: none; }
 .form { display: grid; grid-template-columns: 208px 1fr; gap: 8px 16px; align-items: center; }
 .form .full { grid-column: 1 / -1; }
 .form label.k { color: var(--text); }
+
+/* quick-parse chips */
+.chips { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--muted); font-size: 12px; }
+.chip-text { color: var(--muted); max-width: 260px; }
+.chip { flex: none; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); font-size: 12px; }
+.chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.app-chip { cursor: pointer; background: transparent; font: inherit; }
+.app-chip:hover { border-color: var(--muted); }
+
+/* stats */
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.stat { border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.stat .v { font-size: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.stat .l { color: var(--muted); font-size: 12px; }
+.stat .n { color: var(--faint); font-size: 12px; }
+.bars { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; align-items: end; height: 112px; padding-top: 8px; }
+.bar-col { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--accent); min-height: 2px; opacity: .85; }
+.bar.zero { background: var(--border); opacity: 1; }
+.bar-col.today .bar { opacity: 1; }
+.bar-label { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.bar-col.today .bar-label { color: var(--text); }
+.dot-row { height: 6px; display: flex; gap: 2px; }
+.dot-row i { width: 4px; height: 4px; border-radius: 50%; background: var(--danger); }
+.rank-list { display: flex; flex-direction: column; gap: 6px; }
+.rank-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.rank-row .track { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.rank-row .fill { height: 100%; background: var(--accent); }
+.rank-row .fill.danger { background: var(--danger); }
+.rank-row .fill.warn { background: var(--warn); }
+.next-event { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; min-width: 0; }

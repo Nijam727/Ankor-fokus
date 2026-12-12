@@ -1,6 +1,6 @@
-import { For, Show, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Show, createEffect, createSignal, on as track, onCleanup, onMount, type JSX } from "solid-js";
 import { ICONS } from "./icons";
-import { win } from "./api";
+import { call, win, type QuickParse } from "./api";
 import { t } from "./i18n";
 
 export function Icon(props: { name: string; size?: number; color?: string; stroke?: number }) {
@@ -169,4 +169,55 @@ export function autoGrow(el: HTMLTextAreaElement, min = 58, max = 160) {
   };
   el.addEventListener("input", resize);
   queueMicrotask(resize);
+}
+
+/** Live natural-language parse of a capture field ("balas tiket jam 14 #support"). */
+export function useQuickParse(text: () => string) {
+  const [parsed, setParsed] = createSignal<QuickParse | null>(null);
+  let timer: number | undefined;
+  createEffect(
+    track(text, (value) => {
+      window.clearTimeout(timer);
+      if (!value.trim()) return setParsed(null);
+      timer = window.setTimeout(async () => setParsed(await call<QuickParse>("parse_quick", { text: value })), 120);
+    }),
+  );
+  onCleanup(() => window.clearTimeout(timer));
+  /** True when the parser recognised something beyond the title. */
+  const found = () => {
+    const p = parsed();
+    return !!p && (!!p.kind || !!p.due_time || p.inbox || p.sela);
+  };
+  return { parsed, found };
+}
+
+/** Chips showing what the parser picked up; hidden when it found nothing. */
+export function QuickChips(props: { parsed: QuickParse | null; show: boolean; hint?: boolean }) {
+  return (
+    <Show
+      when={props.show && props.parsed}
+      fallback={
+        <Show when={props.hint}>
+          <span class="faint">{t("quick.hint")}</span>
+        </Show>
+      }
+    >
+      <div class="chips">
+        <Icon name="arrow-right" color="var(--faint)" size={14} />
+        <span class="chip-text ellipsis">{props.parsed!.title}</span>
+        <Show when={props.parsed!.kind}>
+          <span class="chip">{t(`kind.${props.parsed!.kind}`)}</span>
+        </Show>
+        <Show when={props.parsed!.due_time}>
+          <span class="chip mono">{t("quick.due", { t: props.parsed!.due_time! })}</span>
+        </Show>
+        <Show when={props.parsed!.inbox}>
+          <span class="chip">{t("quick.inbox")}</span>
+        </Show>
+        <Show when={props.parsed!.sela}>
+          <span class="chip warn">{t("quick.sela")}</span>
+        </Show>
+      </div>
+    </Show>
+  );
 }

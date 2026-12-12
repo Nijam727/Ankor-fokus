@@ -1,11 +1,12 @@
 import { For, Match, Show, Switch, createResource, createSignal, onMount, type JSX } from "solid-js";
 import { call, on, popupMenu, win, type DoneView, type HudView, type QueueView, type TaskCard } from "../api";
 import { t } from "../i18n";
-import { Btn, KindPicker, StepLine, TimeLine, useEscape } from "../ui";
+import { Btn, KindPicker, QuickChips, StepLine, TimeLine, useEscape, useQuickParse } from "../ui";
 import { SubtaskList, ThreadChips } from "./Lists";
 import Settings from "./Settings";
+import StatsTab from "./Stats";
 
-const TABS = ["today", "inbox", "done", "settings"] as const;
+const TABS = ["today", "inbox", "done", "stats", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function Queue(props: { params: Record<string, string> }) {
@@ -18,6 +19,7 @@ export default function Queue(props: { params: Record<string, string> }) {
   const [kind, setKind] = createSignal("support");
   const [doneStatus, setDoneStatus] = createSignal("");
   const [confirm, setConfirm] = createSignal<number | null>(null);
+  const quick = useQuickParse(title);
 
   onMount(async () => {
     void on("fa://changed", () => {
@@ -259,8 +261,11 @@ export default function Queue(props: { params: Record<string, string> }) {
           onInput={(e) => setTitle(e.currentTarget.value)}
           onKeyDown={(e) => e.key === "Enter" && void quickAdd()}
         />
-        <KindPicker value={kind()} onChange={setKind} />
+        <KindPicker value={quick.parsed()?.kind ?? kind()} onChange={setKind} />
         <Btn variant="primary" icon="plus" label={t("common.add")} onClick={() => void quickAdd()} />
+      </div>
+      <div style={{ "margin-top": "-8px" }}>
+        <QuickChips parsed={quick.parsed()} show={quick.found()} hint={!title()} />
       </div>
       <div style={{ flex: "1", display: "flex", "flex-direction": "column", "min-height": "0" }}>
         <div class="tabs" role="tablist">
@@ -284,6 +289,9 @@ export default function Queue(props: { params: Record<string, string> }) {
           </Match>
           <Match when={tab() === "done"}>
             <Done />
+          </Match>
+          <Match when={tab() === "stats"}>
+            <StatsTab />
           </Match>
           <Match when={tab() === "settings"}>
             <Settings />

@@ -119,6 +119,12 @@ export default function Hud() {
             <span class="ellipsis">{step()!.text}</span>
           </Btn>
         </Show>
+        <Show when={v()?.next_event}>
+          <div class="next-event" title={t("hud.next_event_tip")}>
+            <Icon name="calendar" color="var(--faint)" size={14} />
+            <span class="ellipsis">{v()!.next_event}</span>
+          </div>
+        </Show>
         <Show when={v()?.banner}>
           <div class="status wrap">{v()!.banner}</div>
         </Show>

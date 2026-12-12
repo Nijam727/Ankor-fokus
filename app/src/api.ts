@@ -23,6 +23,7 @@ export type Task = {
   done_problem: string;
   done_solution: string;
   done_action: string;
+  allowed_apps: string;
 };
 export type Subtask = { id: number; task_id: number; title: string; is_done: boolean };
 export type Link = { id: number; task_id: number; thread_id: string; thread_title: string };
@@ -40,9 +41,30 @@ export type HudView = {
   can_return: boolean;
   compact: boolean;
   pet_visible: boolean;
+  next_event: string;
+  streak: number;
 };
 export type QueueView = { today: TaskCard[]; inbox: TaskCard[]; max_active: number; done_today: number };
 export type DoneView = { groups: { day: string; tasks: TaskCard[] }[]; count: number };
+export type QuickParse = { title: string; kind: string | null; due_time: string | null; inbox: boolean; sela: boolean };
+export type DayStat = {
+  date: string;
+  focus_seconds: number;
+  detours: number;
+  detour_seconds: number;
+  overlays: number;
+  done_support: number;
+  done_major: number;
+};
+export type Stats = {
+  days: DayStat[];
+  today: DayStat;
+  week: DayStat;
+  distractions: { keyword: string; category: string; count: number; seconds: number }[];
+  tasks: { task_id: number; title: string; seconds: number }[];
+  streak: number;
+  best_streak: number;
+};
 export type BBThread = { id: string; title: string; status: string; updated_at: string };
 export type PetCard = {
   key: string;

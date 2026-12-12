@@ -2,7 +2,7 @@
 // Loaded lazily, so it never ships in the desktop bundle's startup path.
 
 import strings from "./mock-strings.json";
-import type { HudView, Task, TaskCard } from "./api";
+import type { HudView, QuickParse, Stats, Task, TaskCard } from "./api";
 
 const params = new URLSearchParams(location.hash.split("?")[1] ?? "");
 const lang = (params.get("lang") ?? "en") as "en" | "id";
@@ -16,7 +16,7 @@ function task(id: number, title: string, extra: Partial<Task> = {}): Task {
   return {
     id, title, description: "", kind: "support", next_step: "", bucket: "today", position: id * 10, due_time: "",
     last_work_window_id: 1, last_work_window_title: "", created_at: ago(600), completed_at: null,
-    done_problem: "", done_solution: "", done_action: "", ...extra,
+    done_problem: "", done_solution: "", done_action: "", allowed_apps: "", ...extra,
   };
 }
 const card = (t: Task, extra: Partial<TaskCard> = {}): TaskCard => ({ ...t, subtasks: [], links: [], ...extra });
@@ -28,6 +28,7 @@ const today: TaskCard[] = [
       kind: "major",
       next_step: ID ? "Cek log error migrasi tabel submission_files" : "Check the migration error log for submission_files",
       description: ID ? "Staging dulu, lalu produksi malam ini." : "Staging first, then production tonight.",
+      allowed_apps: "code, windowsterminal, chrome",
     }),
     {
       subtasks: [
@@ -53,6 +54,84 @@ const done: TaskCard[] = [
   card(task(7, ID ? "Health check server A" : "Health check server A", { bucket: "done", completed_at: ago(130), kind: "major" })),
 ];
 
+/** Same rules as core/src/quick.rs, enough for previews. */
+function parseQuick(text: string): QuickParse {
+  const out: QuickParse = { title: "", kind: null, due_time: null, inbox: false, sela: false };
+  let rest = text.trim();
+  if (/^!(\s|$)/.test(rest)) {
+    out.sela = true;
+    rest = rest.slice(1).trim();
+  }
+  const words: string[] = [];
+  const toks = rest.split(/\s+/).filter(Boolean);
+  for (let i = 0; i < toks.length; i++) {
+    const low = toks[i].toLowerCase();
+    const pre = ["jam", "pukul", "at", "@"].includes(low) && /^\d{1,2}([:.]\d{2})?$/.test(toks[i + 1] ?? "");
+    if (pre) {
+      const [h, m = "00"] = toks[++i].split(/[:.]/);
+      out.due_time = `${h.padStart(2, "0")}:${m}`;
+      continue;
+    }
+    const clock = /^(\d{1,2}):(\d{2})$/.exec(low) ?? /^(\d{1,2})(?::(\d{2}))?(am|pm)$/.exec(low);
+    if (clock) {
+      let h = Number(clock[1]);
+      if (clock[3] === "pm" && h < 12) h += 12;
+      out.due_time = `${String(h).padStart(2, "0")}:${clock[2] ?? "00"}`;
+      continue;
+    }
+    const tag = /^[#!](\w+)/.exec(low)?.[1];
+    if (tag && ["major", "besar", "big"].includes(tag)) out.kind = "major";
+    else if (tag && ["support", "kecil", "quick", "cepat"].includes(tag)) out.kind = "support";
+    else if (tag && ["inbox", "besok", "tomorrow"].includes(tag)) out.inbox = true;
+    else if (tag && ["sela", "urgent"].includes(tag)) out.sela = true;
+    else words.push(toks[i]);
+  }
+  while (words.length > 1) {
+    const last = words[words.length - 1].toLowerCase();
+    if (!out.kind && ["major", "besar"].includes(last)) out.kind = "major";
+    else if (!out.kind && ["support", "kecil"].includes(last)) out.kind = "support";
+    else if (!out.inbox && ["inbox", "besok", "tomorrow", "nanti"].includes(last)) out.inbox = true;
+    else break;
+    words.pop();
+  }
+  out.title = words.join(" ");
+  return out;
+}
+
+function stats(): Stats {
+  const focus = [52, 0, 95, 140, 61, 118, 0, 0, 75, 132, 88, 160, 104, 47];
+  const det = [2, 0, 1, 4, 0, 2, 0, 0, 3, 1, 0, 2, 1, 1];
+  const days = focus.map((m, i) => {
+    const d = new Date(now.getTime() - (13 - i) * 86400000);
+    return {
+      date: d.toISOString().slice(0, 10), focus_seconds: m * 60, detours: det[i], detour_seconds: det[i] * 95,
+      overlays: det[i] > 2 ? 1 : 0, done_support: m ? 2 : 0, done_major: m > 100 ? 1 : 0,
+    };
+  });
+  const sum = (from: number) =>
+    days.slice(from).reduce(
+      (a, d) => ({ ...a, focus_seconds: a.focus_seconds + d.focus_seconds, detours: a.detours + d.detours, overlays: a.overlays + d.overlays, done_support: a.done_support + d.done_support, done_major: a.done_major + d.done_major }),
+      { date: "", focus_seconds: 0, detours: 0, detour_seconds: 0, overlays: 0, done_support: 0, done_major: 0 },
+    );
+  return {
+    days,
+    today: { ...days[13], date: "today" },
+    week: { ...sum(9), date: "week" },
+    distractions: [
+      { keyword: "youtube", category: "entertainment", count: 4, seconds: 380 },
+      { keyword: "whatsapp", category: "chat", count: 3, seconds: 540 },
+      { keyword: "explorer", category: "offtask", count: 1, seconds: 70 },
+    ],
+    tasks: [
+      { task_id: 1, title: today[0].title, seconds: 7 * 3600 + 20 * 60 },
+      { task_id: 3, title: today[2]?.title ?? "Review", seconds: 3 * 3600 + 5 * 60 },
+      { task_id: 2, title: today[1].title, seconds: 50 * 60 },
+    ],
+    streak: 3,
+    best_streak: 7,
+  };
+}
+
 function hud(): HudView {
   const tone = state === "chat" ? "chat" : state === "fun" ? "fun" : state === "paused" ? "paused" : "running";
   return {
@@ -68,6 +147,8 @@ function hud(): HudView {
     can_return: true,
     compact: params.get("compact") === "1",
     pet_visible: true,
+    next_event: params.get("event") ?? (ID ? "14:00 Rapat klien SSL" : "14:00 Client SSL call"),
+    streak: 3,
   };
 }
 
@@ -124,11 +205,14 @@ export async function invoke(cmd: string, args: Record<string, unknown>): Promis
           entertainment_detour_seconds: "20", chat_keywords: "discord,whatsapp,web.whatsapp,telegram,slack",
           entertainment_keywords: "youtube,tiktok,instagram,twitter,x.com,reddit", pet_enabled: "1",
           bb_monitor_enabled: "1", pet_id: "blob", language: "auto", capture_hotkey: "Ctrl+Alt+T", autostart: "0",
+          offtask_detour_seconds: "60", bb_auto_tasks: "1", calendar_lead_minutes: "10",
+          calendar_ics_url: "https://calendar.google.com/calendar/ical/demo/private-demo/basic.ics",
         },
         pets: [{ id: "blob", name: "Blob" }],
         pets_dir: "C:\\Users\\you\\.codex\\pets",
         version: "0.3.0",
         windows: true,
+        calendar: { count: 3, checked: "10:42", error: "", next: { time: "14:00", title: ID ? "Rapat klien SSL" : "Client SSL call" } },
       };
     case "pet_init":
       return {
@@ -150,6 +234,12 @@ export async function invoke(cmd: string, args: Record<string, unknown>): Promis
       return { status: "linked", title: "OJS 3.4 upgrade", id: "thr_abc123" };
     case "check_update":
       return null;
+    case "parse_quick":
+      return parseQuick(String(args.text ?? ""));
+    case "stats_view":
+      return stats();
+    case "recent_apps":
+      return ["code", "windowsterminal", "chrome", "explorer", "whatsapp"];
     default:
       return undefined;
   }

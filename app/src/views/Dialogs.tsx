@@ -151,7 +151,16 @@ export function EditTask(props: { params: Record<string, string> }) {
   const id = Number(props.params.task_id);
   const [task] = createResource(() => call<TaskCard | null>("get_task", { id }));
   const [kind, setKind] = createSignal<string | null>(null);
+  const [apps, setApps] = createSignal<string | null>(null);
+  const [recent] = createResource(() => call<string[]>("recent_apps"));
+  const [settings] = createResource(() => call<{ settings: Record<string, string> }>("settings_view"));
   const v: Record<string, string> = {};
+  const appList = () =>
+    (apps() ?? task()?.allowed_apps ?? "")
+      .split(",")
+      .map((a) => a.trim().toLowerCase())
+      .filter(Boolean);
+  const addApp = (app: string) => setApps([...appList().filter((a) => a !== app), app].join(", "));
   const save = async () => {
     const tk = task();
     if (!tk) return;
@@ -162,6 +171,7 @@ export function EditTask(props: { params: Record<string, string> }) {
       next_step: v.step ?? tk.next_step,
       due_time: v.due ?? tk.due_time,
       description: v.desc ?? tk.description,
+      allowed_apps: apps() ?? tk.allowed_apps,
     });
     await win.close();
   };
@@ -180,6 +190,25 @@ export function EditTask(props: { params: Record<string, string> }) {
         <input class="input" placeholder={t("edit.step_placeholder")} value={task()!.next_step} onInput={(e) => (v.step = e.currentTarget.value)} />
         <span class="field-label">{t("edit.desc_label")}</span>
         <textarea ref={(el) => autoGrow(el, 96, 180)} class="textarea" value={task()!.description} onInput={(e) => (v.desc = e.currentTarget.value)} />
+        <span class="field-label">{t("edit.apps_label")}</span>
+        <input
+          class="input"
+          placeholder={t("edit.apps_placeholder")}
+          value={apps() ?? task()!.allowed_apps}
+          onInput={(e) => setApps(e.currentTarget.value)}
+        />
+        <Show when={(recent() ?? []).filter((a) => !appList().includes(a)).length}>
+          <div class="chips" style={{ "flex-wrap": "wrap" }}>
+            <For each={(recent() ?? []).filter((a) => !appList().includes(a)).slice(0, 6)}>
+              {(app) => (
+                <button type="button" class="chip app-chip" onClick={() => addApp(app)}>
+                  {t("edit.apps_use", { app })}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <span class="faint wrap">{t("edit.apps_hint", { s: settings()?.settings.offtask_detour_seconds ?? "60" })}</span>
         <div class="dialog-foot">
           <span class="spacer" />
           <Btn variant="ghost" label={t("common.cancel")} onClick={() => void win.close()} />

@@ -9,10 +9,11 @@ type SettingsView = {
   pets_dir: string;
   version: string;
   windows: boolean;
+  calendar: { count: number; checked: string; error: string; next: { time: string; title: string } | null };
 };
 
 export default function Settings() {
-  const [view] = createResource(() => call<SettingsView>("settings_view"));
+  const [view, { refetch }] = createResource(() => call<SettingsView>("settings_view"));
   const [draft, setDraft] = createSignal<Record<string, string>>({});
   const [status, setStatus] = createSignal("");
   const [update, setUpdate] = createSignal<{ text: string; version?: string } | null>(null);
@@ -26,12 +27,15 @@ export default function Settings() {
 
   const save = async () => {
     const values = { ...draft() };
-    for (const k of ["timebox_minutes", "max_active_today", "chat_detour_seconds", "entertainment_detour_seconds"]) {
+    for (const k of ["timebox_minutes", "max_active_today", "chat_detour_seconds", "entertainment_detour_seconds", "offtask_detour_seconds", "calendar_lead_minutes"]) {
       if (k in values) values[k] = String(Math.max(1, Math.round(Number(values[k]) || 1)));
     }
     await call("save_settings", { values });
     setDraft({});
     setStatus(t("settings.saved"));
+    // The calendar thread re-reads a changed address within a few seconds.
+    if ("calendar_ics_url" in values) setTimeout(() => void refetch(), 6000);
+    else void refetch();
   };
 
   const checkUpdate = async () => {
@@ -89,6 +93,8 @@ export default function Settings() {
           <Num k="chat_detour_seconds" unit="unit.seconds" max={3600} />
           <label class="k">{t("settings.ent_sec")}</label>
           <Num k="entertainment_detour_seconds" unit="unit.seconds" max={3600} />
+          <label class="k">{t("settings.off_sec")}</label>
+          <Num k="offtask_detour_seconds" unit="unit.seconds" max={3600} />
           <label class="k">{t("settings.chat_kw")}</label>
           <Text k="chat_keywords" />
           <label class="k">{t("settings.ent_kw")}</label>
@@ -100,6 +106,7 @@ export default function Settings() {
         <Section title={t("settings.section_companion")}>
           <Check k="pet_enabled" label={t("settings.pet_enabled")} />
           <Check k="bb_monitor_enabled" label={t("settings.bb_enabled")} />
+          <Check k="bb_auto_tasks" label={t("settings.bb_auto")} />
           <label class="k">{t("settings.pet")}</label>
           <Show
             when={view()!.pets.length}
@@ -109,6 +116,36 @@ export default function Settings() {
               <For each={view()!.pets}>{(p) => <option value={p.id}>{p.name}</option>}</For>
             </select>
           </Show>
+        </Section>
+
+        <Section title={t("settings.section_calendar")}>
+          <label class="k">{t("settings.ics_url")}</label>
+          <input
+            class="input"
+            type="password"
+            autocomplete="off"
+            placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"
+            value={get("calendar_ics_url")}
+            onInput={(e) => set("calendar_ics_url", e.currentTarget.value)}
+            onFocus={(e) => (e.currentTarget.type = "text")}
+            onBlur={(e) => (e.currentTarget.type = "password")}
+          />
+          <span />
+          <span class="faint wrap">{t("settings.ics_hint")}</span>
+          <label class="k">{t("settings.lead_min")}</label>
+          <Num k="calendar_lead_minutes" unit="unit.minutes" max={120} />
+          <span />
+          <span class={`wrap ${view()!.calendar.error ? "error" : "status"}`}>
+            {!get("calendar_ics_url")
+              ? t("settings.cal_off")
+              : view()!.calendar.error
+                ? t("settings.cal_error", { err: view()!.calendar.error })
+                : view()!.calendar.checked
+                  ? `${t("settings.cal_status", { n: view()!.calendar.count, time: view()!.calendar.checked })}${
+                      view()!.calendar.next ? ` · ${t("settings.cal_next", view()!.calendar.next!)}` : ""
+                    }`
+                  : ""}
+          </span>
         </Section>
 
         <Section title={t("settings.section_general")}>

@@ -1,12 +1,12 @@
 import { Show, createSignal, onMount } from "solid-js";
-import { call, win } from "../api";
+import { call, win, type QuickParse } from "../api";
 import { t } from "../i18n";
-import { Btn, Icon, KindPicker, Keys, autoGrow, useEscape, useFitWindow } from "../ui";
+import { Btn, Icon, KindPicker, Keys, QuickChips, autoGrow, useEscape, useFitWindow, useQuickParse } from "../ui";
 
 /** Quick capture, or "Sela" (urgent interrupt) when `params.sela` is set. */
 export default function Capture(props: { params: Record<string, string> }) {
   const sela = props.params.sela === "1";
-  const [title, setTitle] = createSignal("");
+  const [title, setTitle] = createSignal(props.params.title ?? "");
   const [kind, setKind] = createSignal("support");
   const [due, setDue] = createSignal("");
   const [step, setStep] = createSignal("");
@@ -15,6 +15,7 @@ export default function Capture(props: { params: Record<string, string> }) {
   const [invalid, setInvalid] = createSignal(false);
   let panel: HTMLDivElement | undefined;
   let titleInput: HTMLInputElement | undefined;
+  const quick = useQuickParse(title);
 
   useFitWindow(() => panel, { width: 520, center: true });
   useEscape(() => void win.close());
@@ -26,14 +27,16 @@ export default function Capture(props: { params: Record<string, string> }) {
       titleInput?.focus();
       return;
     }
+    // Parse once more so a fast Enter never races the debounced preview.
+    const p = await call<QuickParse>("parse_quick", { text: title() });
     await call("capture_task", {
-      title: title().trim(),
-      kind: kind(),
+      title: p.title || title().trim(),
+      kind: p.kind ?? kind(),
       next_step: step().trim(),
-      due_time: due().trim(),
+      due_time: due().trim() || p.due_time || "",
       description: desc().trim(),
-      as_sela: asSela || sela,
-      to_inbox: inbox(),
+      as_sela: asSela || sela || p.sela,
+      to_inbox: !(asSela || sela || p.sela) && (inbox() || p.inbox),
     });
     await win.close();
   };
@@ -70,13 +73,14 @@ export default function Capture(props: { params: Record<string, string> }) {
           setInvalid(false);
         }}
       />
+      <QuickChips parsed={quick.parsed()} show={quick.found()} hint={!title()} />
       <div class="row">
-        <KindPicker value={kind()} onChange={setKind} hints />
+        <KindPicker value={quick.parsed()?.kind ?? kind()} onChange={setKind} hints />
         <span class="spacer" />
         <Icon name="clock" color="var(--faint)" />
         <input class="input narrow" placeholder={t("capture.due_placeholder")} value={due()} onInput={(e) => setDue(e.currentTarget.value)} />
       </div>
-      <Show when={kind() === "major"}>
+      <Show when={(quick.parsed()?.kind ?? kind()) === "major"}>
         <input class="input" placeholder={t("capture.step_placeholder")} value={step()} onInput={(e) => setStep(e.currentTarget.value)} />
       </Show>
       <span class="field-label">{t("capture.desc_label")}</span>

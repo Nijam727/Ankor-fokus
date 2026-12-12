@@ -20,15 +20,26 @@ export default function Overlay(props: { params: Record<string, string> }) {
   let panel: HTMLDivElement | undefined;
   useFitWindow(() => panel, { width: 496, center: true });
 
-  const accent = category === "chat" ? "var(--warn)" : "var(--danger)";
+  const accent = category === "entertainment" ? "var(--danger)" : "var(--warn)";
   const app = keyword
     ? APP_NAMES[keyword] ?? keyword.charAt(0).toUpperCase() + keyword.slice(1)
     : category === "chat"
       ? t("hud.detour_chat")
-      : t("hud.detour_fun");
-  const heading =
-    category === "chat" ? t("overlay.chat_title", { mins: Math.max(1, Math.round(elapsed / 60)), app }) : t("overlay.fun_title", { app });
-  const sub = category === "chat" ? t("overlay.chat_sub") : t("overlay.fun_sub");
+      : category === "offtask"
+        ? t("hud.detour_off")
+        : t("hud.detour_fun");
+  const heading = () =>
+    category === "chat"
+      ? t("overlay.chat_title", { mins: Math.max(1, Math.round(elapsed / 60)), app })
+      : category === "offtask"
+        ? t("overlay.off_title", { app })
+        : t("overlay.fun_title", { app });
+  const sub = () =>
+    category === "chat"
+      ? t("overlay.chat_sub")
+      : category === "offtask"
+        ? t("overlay.off_sub", { apps: task()?.allowed_apps || "—" })
+        : t("overlay.fun_sub");
   const act = (action: string) => call("overlay_action", { action });
   useEscape(() => void act("snooze"));
 
@@ -36,9 +47,9 @@ export default function Overlay(props: { params: Record<string, string> }) {
     <div ref={panel} class="panel" style={{ width: "496px", padding: "24px", display: "flex", "flex-direction": "column", gap: "8px", "border-color": accent }}>
       <div class="row top" style={{ gap: "12px" }}>
         <Icon name="alert" color={accent} size={20} />
-        <span class="title wrap grow">{heading}</span>
+        <span class="title wrap grow">{heading()}</span>
       </div>
-      <span class="muted wrap" style={{ "padding-left": "32px" }}>{sub}</span>
+      <span class="muted wrap" style={{ "padding-left": "32px" }}>{sub()}</span>
       <div class="notes" style={{ display: "flex", "flex-direction": "column", gap: "4px", margin: "8px 0", padding: "12px" }}>
         <span class="task-title">{task() ? t("overlay.task", { title: task()!.title }) : t("overlay.no_task")}</span>
         <Show when={task()?.next_step}>
