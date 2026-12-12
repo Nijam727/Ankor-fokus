@@ -42,7 +42,7 @@ export default function focusAnchorBridge(bb: any) {
 
   async function refreshRecentThreads() {
     try {
-      const list = (await bb.sdk.threads.list?.({ limit: 25 })) ?? [];
+      const list = (await bb.sdk.threads.list?.({ limit: 100 })) ?? [];
       recentThreads = list
         .filter((t: any) => t?.id && !t?.archivedAt)
         .map((t: any) => {
@@ -54,7 +54,8 @@ export default function focusAnchorBridge(bb: any) {
                 : "idle";
           return toPublished(t, st);
         })
-        .slice(0, 25);
+        .sort((a: PublishedThread, b: PublishedThread) => b.updatedAt - a.updatedAt)
+        .slice(0, 100);
     } catch (err) {
       bb.log?.warn?.(`focus-anchor-bridge recentThreads refresh failed: ${String(err)}`);
     }
@@ -133,7 +134,7 @@ export default function focusAnchorBridge(bb: any) {
     activeMap.set(thread.id, pub);
     removeRecent(recentFinished, thread.id);
     removeRecent(recentErrored, thread.id);
-    recentThreads = [pub, ...recentThreads.filter((t) => t.id !== pub.id)].slice(0, 25);
+    recentThreads = [pub, ...recentThreads.filter((t) => t.id !== pub.id)].slice(0, 100);
     flush();
   });
 
@@ -144,7 +145,7 @@ export default function focusAnchorBridge(bb: any) {
     if (wasActive || thread.title) {
       pushRecent(recentFinished, pub);
     }
-    recentThreads = [pub, ...recentThreads.filter((t) => t.id !== pub.id)].slice(0, 25);
+    recentThreads = [pub, ...recentThreads.filter((t) => t.id !== pub.id)].slice(0, 100);
     flush();
   });
 
@@ -153,7 +154,7 @@ export default function focusAnchorBridge(bb: any) {
     activeMap.delete(thread.id);
     const pub = toPublished(thread, "error");
     pushRecent(recentErrored, pub);
-    recentThreads = [pub, ...recentThreads.filter((t) => t.id !== pub.id)].slice(0, 25);
+    recentThreads = [pub, ...recentThreads.filter((t) => t.id !== pub.id)].slice(0, 100);
     flush();
   });
 
@@ -185,6 +186,45 @@ export default function focusAnchorBridge(bb: any) {
         }
         const result = await bb.sdk.threads.open({ threadId, split: "replace", file: null });
         return c.json({ ok: true, threadId, delivered: result?.delivered ?? 0 });
+      } catch (err) {
+        return c.json({ ok: false, error: String(err) }, 500);
+      }
+    },
+    { auth: "token" },
+  );
+
+  bb.http.route(
+    "POST",
+    "/resolve",
+    async (c: any) => {
+      try {
+        const body = await c.req.json();
+        const rawIds: unknown[] = Array.isArray(body?.threadIds) ? body.threadIds : [];
+        const ids = rawIds
+          .filter((x): x is string => typeof x === "string" && /^thr_[a-zA-Z0-9_-]+$/.test(x.trim()))
+          .map((x) => x.trim())
+          .slice(0, 50);
+        if (ids.length === 0) {
+          return c.json({ ok: true, threads: [] });
+        }
+        const found: PublishedThread[] = [];
+        for (const tid of ids) {
+          try {
+            const full = await bb.sdk.threads.get?.({ threadId: tid });
+            if (full?.id) {
+              const st =
+                full.status === "active"
+                  ? "active"
+                  : full.status === "error"
+                    ? "error"
+                    : "idle";
+              found.push(toPublished(full, st));
+            }
+          } catch {
+            // Skip unknown/deleted thread IDs
+          }
+        }
+        return c.json({ ok: true, threads: found });
       } catch (err) {
         return c.json({ ok: false, error: String(err) }, 500);
       }

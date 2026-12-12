@@ -98,6 +98,81 @@ def open_bb_thread(thread_id: str) -> None:
     threading.Thread(target=_send, daemon=True).start()
 
 
+def resolve_bb_thread_titles(
+    thread_ids: list[str],
+    on_resolved: Callable[[dict[str, str]], None],
+) -> None:
+    """Resolve real BB thread titles for arbitrary thread IDs via the Focus Anchor plugin /resolve route."""
+    clean_ids = [
+        tid.strip()
+        for tid in thread_ids
+        if tid and re.match(r"^thr_[a-zA-Z0-9_-]+$", tid.strip())
+    ][:50]
+    if not clean_ids:
+        return
+
+    cfg_path = default_open_config_path()
+    bridge_path = default_bridge_path()
+    if not cfg_path.is_file():
+        return
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        token = str(cfg.get("token") or "").strip()
+        ssh_host = str(cfg.get("sshHost") or "").strip()
+        if not token:
+            return
+        loopback = ""
+        if bridge_path.is_file():
+            bridge = json.loads(bridge_path.read_text(encoding="utf-8"))
+            loopback = str(bridge.get("loopbackBaseUrl") or "").rstrip("/")
+        if not loopback:
+            return
+        endpoint = f"{loopback}/api/v1/plugins/focus-anchor/http/resolve"
+    except (OSError, ValueError):
+        return
+
+    def _run() -> None:
+        payload_json = json.dumps({"threadIds": clean_ids})
+        escaped = payload_json.replace("\\", "\\\\").replace('"', '\\"')
+        curl_cfg = (
+            f'url = "{endpoint}"\n'
+            f'request = "POST"\n'
+            f'header = "Content-Type: application/json"\n'
+            f'header = "x-bb-plugin-token: {token}"\n'
+            f'data = "{escaped}"\n'
+        )
+        cmd = (
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", ssh_host, "curl -sS -m 6 -K -"]
+            if ssh_host
+            else ["curl", "-sS", "-m", "6", "-K", "-"]
+        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                input=curl_cfg,
+                text=True,
+                capture_output=True,
+                timeout=10.0,
+                check=False,
+            )
+            if proc.returncode != 0 or not proc.stdout.strip():
+                return
+            resp = json.loads(proc.stdout)
+            threads = resp.get("threads") or []
+            resolved: dict[str, str] = {}
+            for item in threads:
+                tid = str(item.get("id") or "")
+                title = str(item.get("title") or "").strip()
+                if tid and title and title != tid:
+                    resolved[tid] = title
+            if resolved:
+                on_resolved(resolved)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
 def _parse_entry(entry: dict, fallback_status: str) -> Optional[BBThreadSummary]:
     if not isinstance(entry, dict):
         return None

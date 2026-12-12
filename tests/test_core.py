@@ -93,6 +93,15 @@ class TestTaskStore(unittest.TestCase):
         self.store.unlink_thread(task.id, "thr_aaa111")
         self.assertEqual([l.thread_id for l in self.store.list_task_threads(task.id)], ["thr_bbb222"])
 
+        # Auto-sync unresolved thread ID -> real title
+        self.store.link_thread(task.id, "thr_tgg834ynpy", "")
+        self.assertIn("thr_tgg834ynpy", self.store.list_unresolved_thread_ids())
+        updated = self.store.update_thread_titles({"thr_tgg834ynpy": "Dokumentasi API Bangau Mail"})
+        self.assertEqual(updated, 1)
+        self.assertEqual(self.store.list_unresolved_thread_ids(), [])
+        titles = {l.thread_id: l.thread_title for l in self.store.list_task_threads(task.id)}
+        self.assertEqual(titles["thr_tgg834ynpy"], "Dokumentasi API Bangau Mail")
+
     def test_subtasks_crud_and_markdown_export(self) -> None:
         task = self.store.add_task("OJT Plus Pop Up", kind="support")
         s1 = self.store.add_subtask(task.id, "Cek z-index modal")

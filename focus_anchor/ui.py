@@ -19,6 +19,7 @@ from .bb_monitor import (  # noqa: E402
     BBMonitorSnapshot,
     find_bb_window_id,
     open_bb_thread,
+    resolve_bb_thread_titles,
 )
 from .db import Task, TaskStore, extract_thread_id  # noqa: E402
 from .guard import DetourGuard, GuardConfig  # noqa: E402
@@ -189,6 +190,32 @@ class FocusAnchorApp:
     def _on_bb_snapshot(self, snap: BBMonitorSnapshot) -> bool:
         self._bb_snapshot = snap
         self._sync_pet_base_state()
+
+        # Keep stored linked thread titles synchronized with real BB titles
+        title_map: dict[str, str] = {}
+        for t in (*snap.recent_threads, *snap.recent_finished, *snap.active):
+            if t.id and t.title and t.title != t.id:
+                title_map[t.id] = t.title
+        if title_map and self.store.update_thread_titles(title_map) > 0:
+            self._refresh_queue_if_open()
+            self.refresh_hud()
+
+        unresolved = self.store.list_unresolved_thread_ids()
+        if unresolved and not getattr(self, "_resolving_titles", False):
+            self._resolving_titles = True
+
+            def _apply_resolved(resolved: dict[str, str]) -> None:
+                def _ui_update() -> bool:
+                    self._resolving_titles = False
+                    if self.store.update_thread_titles(resolved) > 0:
+                        self._refresh_queue_if_open()
+                        self.refresh_hud()
+                    return False
+
+                GLib.idle_add(_ui_update)
+
+            resolve_bb_thread_titles(unresolved, _apply_resolved)
+
         if self.pet is not None:
             def _sub_for(tid: str, fallback: str) -> str:
                 linked = self.store.find_task_for_thread(tid)
@@ -1973,13 +2000,27 @@ class FocusAnchorApp:
             if not tid:
                 status_lbl.set_text("Format tidak dikenali (contoh: thr_abc123 atau @thread:thr_abc123).")
                 return
-            # Resolve title if present in recent snapshot
+            # Resolve title if present in recent snapshot; otherwise fetch live from BB plugin
             known = {t.id: t.title for t in self._bb_snapshot.recent_threads}
             for t in self._bb_snapshot.active:
                 known[t.id] = t.title
-            self.store.link_thread(task.id, tid, known.get(tid, tid))
+            initial_title = known.get(tid, tid)
+            self.store.link_thread(task.id, tid, initial_title)
             ref_entry.set_text("")
-            status_lbl.set_text(f"✓ Thread {tid} terhubung.")
+            if initial_title == tid:
+                status_lbl.set_text(f"✓ Thread {tid} terhubung (mengambil judul dari BB…)")
+
+                def _on_title_fetched(resolved: dict[str, str]) -> None:
+                    def _apply() -> bool:
+                        if self.store.update_thread_titles(resolved) > 0:
+                            refresh_after_link()
+                        return False
+
+                    GLib.idle_add(_apply)
+
+                resolve_bb_thread_titles([tid], _on_title_fetched)
+            else:
+                status_lbl.set_text(f"✓ {initial_title[:40]} terhubung.")
             refresh_after_link()
             populate_recent()
 
@@ -1989,9 +2030,13 @@ class FocusAnchorApp:
         )
         box.pack_start(status_lbl, False, False, 0)
 
-        sub = Gtk.Label(label="Atau pilih dari thread BB terbaru (1 klik):", xalign=0)
+        sub = Gtk.Label(label="Atau cari & pilih dari daftar thread BB (1 klik):", xalign=0)
         sub.get_style_context().add_class("muted-text")
         box.pack_start(sub, False, False, 0)
+
+        search_entry = Gtk.SearchEntry()
+        search_entry.set_placeholder_text("Cari judul atau ID thread BB…")
+        box.pack_start(search_entry, False, False, 0)
 
         sc = Gtk.ScrolledWindow()
         sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -1999,23 +2044,27 @@ class FocusAnchorApp:
         sc.add(list_box)
         box.pack_start(sc, True, True, 0)
 
-        def populate_recent() -> None:
+        def populate_recent(*_) -> None:
             for ch in list_box.get_children():
                 list_box.remove(ch)
             linked_ids = {lk.thread_id for lk in self.store.list_task_threads(task.id)}
+            query = search_entry.get_text().strip().lower()
             # Merge active + recentThreads without duplicates
             seen: set[str] = set()
             candidates = []
             for t in (*self._bb_snapshot.active, *self._bb_snapshot.recent_threads):
                 if t.id not in seen:
                     seen.add(t.id)
-                    candidates.append(t)
+                    if not query or query in t.title.lower() or query in t.id.lower():
+                        candidates.append(t)
 
             if not candidates:
-                empty = Gtk.Label(
-                    label="Daftar thread BB belum tersedia. Paste ID thread di kolom atas.",
-                    xalign=0,
+                msg = (
+                    f"Tidak ada thread yang cocok dengan '{search_entry.get_text().strip()}'."
+                    if query
+                    else "Daftar thread BB belum tersedia. Paste ID thread di kolom atas."
                 )
+                empty = Gtk.Label(label=msg, xalign=0)
                 empty.get_style_context().add_class("muted-text")
                 list_box.pack_start(empty, False, False, 0)
             else:
@@ -2052,6 +2101,7 @@ class FocusAnchorApp:
                     list_box.pack_start(row, False, False, 0)
             list_box.show_all()
 
+        search_entry.connect("search-changed", populate_recent)
         populate_recent()
         dlg.add_button("Selesai", Gtk.ResponseType.CLOSE)
         dlg.show_all()

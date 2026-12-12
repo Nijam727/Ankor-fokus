@@ -571,6 +571,30 @@ class TaskStore:
         ).fetchone()
         return self._row_to_task(row) if row else None
 
+    def list_unresolved_thread_ids(self) -> list[str]:
+        rows = self.conn.execute(
+            """
+            SELECT DISTINCT thread_id FROM task_threads
+            WHERE thread_title = '' OR thread_title = thread_id OR thread_title LIKE 'Thread thr_%'
+            """
+        ).fetchall()
+        return [str(r["thread_id"]) for r in rows]
+
+    def update_thread_titles(self, title_map: dict[str, str]) -> int:
+        changed = 0
+        for tid, title in title_map.items():
+            clean = (title or "").strip()
+            if not clean or clean == tid or clean.startswith("Thread thr_"):
+                continue
+            cur = self.conn.execute(
+                "UPDATE task_threads SET thread_title = ? WHERE thread_id = ? AND thread_title != ?",
+                (clean, tid, clean),
+            )
+            changed += cur.rowcount
+        if changed:
+            self.conn.commit()
+        return changed
+
     def _normalize_positions(self, bucket: str = "today") -> None:
         tasks = self.list_tasks(bucket)
         for idx, t in enumerate(tasks):
