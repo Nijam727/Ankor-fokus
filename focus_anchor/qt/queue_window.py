@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QMessageBox,
+    QProgressBar,
     QScrollArea,
     QSpinBox,
     QTabWidget,
@@ -28,7 +29,7 @@ from ..db import Task
 from ..i18n import tr
 from ..paths import pets_dir
 from . import theme
-from .dialogs import subtasks_widget, thread_chips_widget
+from .dialogs import step_line, subtasks_widget, thread_chips_widget
 from .pet import discover_pets
 from .widgets import KindPicker, button, card, chip, clear_layout, icon_button, kind_chip, label, set_prop
 
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 def _scroll_page() -> tuple[QScrollArea, QVBoxLayout]:
     inner = QWidget()
     lay = QVBoxLayout(inner)
-    lay.setContentsMargins(2, 4, 8, 12)
+    lay.setContentsMargins(0, 4, 8, 12)
     lay.setSpacing(8)
     area = QScrollArea()
     area.setWidgetResizable(True)
@@ -59,12 +60,14 @@ class QueueWindow(QWidget):
         self.setWindowTitle(tr("queue.title"))
         self.setWindowIcon(theme.app_icon())
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.resize(700, 640)
+        self.resize(704, 640)
+        self._first_line: Optional[QProgressBar] = None
+        self._last_timebox: tuple[int, str] = (0, "paused")
         self.setMinimumSize(520, 420)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 16)
-        outer.setSpacing(12)
+        outer.setContentsMargins(24, 20, 24, 20)
+        outer.setSpacing(16)
 
         # quick-add bar
         add_row = QHBoxLayout()
@@ -86,7 +89,7 @@ class QueueWindow(QWidget):
         # Today
         today = QWidget()
         t_lay = QVBoxLayout(today)
-        t_lay.setContentsMargins(0, 10, 0, 0)
+        t_lay.setContentsMargins(0, 12, 0, 0)
         t_lay.setSpacing(8)
         bar = QHBoxLayout()
         self.today_summary = label("", "muted")
@@ -102,7 +105,7 @@ class QueueWindow(QWidget):
         # Inbox
         inbox = QWidget()
         i_lay = QVBoxLayout(inbox)
-        i_lay.setContentsMargins(0, 10, 0, 0)
+        i_lay.setContentsMargins(0, 12, 0, 0)
         self.inbox_scroll, self.inbox_box = _scroll_page()
         i_lay.addWidget(self.inbox_scroll, 1)
         self.tabs.addTab(inbox, tr("queue.tab_inbox"))
@@ -110,7 +113,7 @@ class QueueWindow(QWidget):
         # Done
         done = QWidget()
         d_lay = QVBoxLayout(done)
-        d_lay.setContentsMargins(0, 10, 0, 0)
+        d_lay.setContentsMargins(0, 12, 0, 0)
         d_lay.setSpacing(8)
         dbar = QHBoxLayout()
         dbar.setSpacing(8)
@@ -136,6 +139,17 @@ class QueueWindow(QWidget):
         QShortcut(QKeySequence("Ctrl+W"), self, activated=self.close)
         QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self.close)
         self.populate()
+
+    def sync_timebox(self, value: int, tone: str) -> None:
+        self._last_timebox = (value, tone)
+        line = self._first_line
+        if line is None:
+            return
+        try:
+            line.setValue(value)
+            set_prop(line, "tone", tone)
+        except RuntimeError:  # the card was rebuilt and its line deleted
+            self._first_line = None
 
     # ------------------------------------------------------------------ actions
     def _after_change(self) -> None:
@@ -214,6 +228,7 @@ class QueueWindow(QWidget):
         keep_inbox = self.inbox_scroll.verticalScrollBar().value()
         clear_layout(self.today_box)
         clear_layout(self.inbox_box)
+        self._first_line = None
 
         today = store.list_tasks("today")
         done_today = len(store.list_completed_since(store.start_of_today()))
@@ -272,7 +287,7 @@ class QueueWindow(QWidget):
     def _empty(self, text: str) -> QWidget:
         lbl = label(text, "muted", wrap=True)
         lbl.setAlignment(Qt.AlignCenter)
-        lbl.setContentsMargins(20, 36, 20, 20)
+        lbl.setContentsMargins(24, 40, 24, 24)
         return lbl
 
     # ------------------------------------------------------------------ cards
@@ -283,6 +298,7 @@ class QueueWindow(QWidget):
             rank_chip = chip(f"#{rank}", "rank")
             rank_chip.setProperty("active", active)
             row.addWidget(rank_chip, 0, Qt.AlignTop)
+            rank_chip.setContentsMargins(0, 2, 0, 0)
         title = label(task.title, "task", wrap=True)
         title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         row.addWidget(title, 1)
@@ -293,11 +309,11 @@ class QueueWindow(QWidget):
         row.addWidget(kind_chip(task.kind), 0, Qt.AlignTop)
         return row
 
-    def _common_body(self, lay: QVBoxLayout, task: Task, step_prefix: str = "→ ") -> None:
+    def _common_body(self, lay: QVBoxLayout, task: Task, step_icon: str = "arrow-right") -> None:
         if task.description:
             lay.addWidget(label(task.description, "muted", wrap=True))
         if task.next_step:
-            lay.addWidget(label(f"{step_prefix}{task.next_step}", "step", wrap=True))
+            lay.addLayout(step_line(task.next_step, step_icon))
         links = thread_chips_widget(self.app, task.id, self._after_change)
         if links is not None:
             lay.addWidget(links)
@@ -312,7 +328,7 @@ class QueueWindow(QWidget):
             if icon_name == "-":
                 menu.addSeparator()
                 continue
-            color = theme.DANGER if icon_name == "trash" else theme.MUTED
+            color = theme.DANGER if icon_name == "trash" else theme.FAINT
             act = menu.addAction(theme.icon(icon_name, color), text)
             act.triggered.connect(lambda *_, f=cb: f())
         btn.clicked.connect(lambda *_: menu.exec(btn.mapToGlobal(btn.rect().bottomLeft())))
@@ -322,6 +338,14 @@ class QueueWindow(QWidget):
         active = is_today and rank == 1
         frame, lay = card("active" if active else ("waiting" if waiting else ""))
         lay.addLayout(self._header(task, rank, active))
+        if active:
+            # Signature: the same timebox line as the HUD, only on task #1.
+            self._first_line = QProgressBar()
+            self._first_line.setTextVisible(False)
+            self._first_line.setRange(0, 1000)
+            self._first_line.setFixedHeight(2)
+            lay.addWidget(self._first_line)
+            self.sync_timebox(*self._last_timebox)
         self._common_body(lay, task)
 
         actions = QHBoxLayout()
@@ -357,7 +381,7 @@ class QueueWindow(QWidget):
     def _done_card(self, task: Task) -> QFrame:
         frame, lay = card()
         lay.addLayout(self._header(task, None, False, done_time=(task.completed_at or "")[11:16]))
-        self._common_body(lay, task, step_prefix=f"{tr('queue.note_prefix')}: ")
+        self._common_body(lay, task, step_icon="corner")
         has_notes = bool(task.done_problem or task.done_solution or task.done_action)
         if has_notes:
             notes = QFrame()
@@ -407,27 +431,29 @@ class QueueWindow(QWidget):
     def _build_settings(self) -> QWidget:
         store = self.app.store
         area, lay = _scroll_page()
-        lay.setSpacing(14)
+        lay.setSpacing(12)
 
         def section(title: str) -> QFormLayout:
+            if forms:
+                lay.addSpacing(12)
             lay.addWidget(label(title, "heading"))
             form = QFormLayout()
             form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            form.setHorizontalSpacing(18)
-            form.setVerticalSpacing(10)
+            form.setHorizontalSpacing(16)
+            form.setVerticalSpacing(8)
             form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
             lay.addLayout(form)
             forms.append(form)
             return form
 
-        forms: list[QFormLayout] = []
+        forms: list[QFormLayout] = []  # noqa: F841 - filled by section()
 
         def spin(key: str, lo: int, hi: int, fallback: int, unit: str) -> QSpinBox:
             box = QSpinBox()
             box.setRange(lo, hi)
             box.setValue(store.get_int_setting(key, fallback))
             box.setSuffix(tr(unit))
-            box.setFixedWidth(130)
+            box.setFixedWidth(128)
             return box
 
         focus = section(tr("settings.section_focus"))
@@ -476,13 +502,13 @@ class QueueWindow(QWidget):
             self.s_lang.addItem(text, value)
         lidx = self.s_lang.findData(store.get_setting("language") or "auto")
         self.s_lang.setCurrentIndex(max(0, lidx))
-        self.s_lang.setFixedWidth(220)
+        self.s_lang.setFixedWidth(224)
         general.addRow(tr("settings.language"), self.s_lang)
         self.s_hotkey: Optional[QLineEdit] = None
         if sys.platform == "win32":
             self.s_hotkey = QLineEdit(store.get_setting("capture_hotkey"))
             self.s_hotkey.setPlaceholderText("Ctrl+Alt+T")
-            self.s_hotkey.setFixedWidth(220)
+            self.s_hotkey.setFixedWidth(224)
             general.addRow(tr("settings.hotkey"), self.s_hotkey)
             general.addRow(" ", label(tr("settings.hotkey_hint"), "faint"))
 
@@ -500,7 +526,7 @@ class QueueWindow(QWidget):
                 item = form.itemAt(i, QFormLayout.LabelRole)
                 if item is not None and item.widget() is not None:
                     item.widget().setMinimumWidth(label_width)
-        self.s_pet_id.setMinimumWidth(220)
+        self.s_pet_id.setMinimumWidth(224)
 
         save_row = QHBoxLayout()
         self.s_status = label("", "status")

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QProgressBar, QVBoxLayout, QWidget
 
 from ..i18n import tr
 from . import theme
@@ -28,32 +28,27 @@ def fmt_mmss(seconds: int) -> str:
 class TimerPill(ElidedLabel):
     """Monospace timer whose colours follow the focus/detour state."""
 
+    # The one bright element: figures light up only while the block is running.
     _TONES = {
-        "running": (theme.ACCENT, "#10283A"),
-        "paused": (theme.MUTED, theme.SURFACE_2),
-        "chat": (theme.WARN_INK, theme.WARN),
-        "fun": ("#FFFFFF", theme.DANGER),
+        "running": theme.ACCENT,
+        "paused": theme.FAINT,
+        "chat": theme.WARN,
+        "fun": theme.DANGER,
     }
 
     def __init__(self) -> None:
         super().__init__("25:00")
-        font = self.font()
-        font.setFamily(theme.MONO_FONT)
-        font.setStyleHint(font.StyleHint.Monospace)
-        font.setPointSizeF(10.5)
-        font.setBold(True)
-        self.setFont(font)
-        self.setAlignment(Qt.AlignCenter)
+        self.setFont(theme.mono_font(12.0, 500))
+        self.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.setMinimumWidth(64)
         self.set_tone("paused")
 
     def set_tone(self, tone: str) -> None:
-        fg, bg = self._TONES.get(tone, self._TONES["paused"])
-        self.setStyleSheet(f"color: {fg}; background: {bg}; border-radius: 7px; padding: 2px 8px;")
+        self.setStyleSheet(f"color: {self._TONES.get(tone, theme.FAINT)}; padding: 0 0 0 8px;")
 
     def sizeHint(self):  # noqa: N802
         hint = super().sizeHint()
-        hint.setWidth(max(64, self.fontMetrics().horizontalAdvance(self.fullText()) + 20))
+        hint.setWidth(max(64, self.fontMetrics().horizontalAdvance(self.fullText()) + 12))
         return hint
 
 
@@ -78,8 +73,8 @@ class HudWindow(QWidget):
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 11, 14, 11)
-        root.setSpacing(6)
+        root.setContentsMargins(16, 12, 16, 12)
+        root.setSpacing(8)
 
         top = QHBoxLayout()
         top.setSpacing(8)
@@ -95,12 +90,17 @@ class HudWindow(QWidget):
         root.addLayout(top)
 
         self.step_btn = button("", variant="link", on_click=self.app.open_quick_step_edit)
+        self.step_icon = QLabel()
+        self.step_icon.setFixedSize(16, 16)
+        self.step_icon.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.step_lbl = ElidedLabel("", "step")
         self.step_lbl.setAttribute(Qt.WA_TransparentForMouseEvents)
         step_lay = QHBoxLayout(self.step_btn)
         step_lay.setContentsMargins(0, 0, 0, 0)
-        step_lay.addWidget(self.step_lbl)
-        self.step_btn.setMinimumHeight(22)
+        step_lay.setSpacing(8)
+        step_lay.addWidget(self.step_icon)
+        step_lay.addWidget(self.step_lbl, 1)
+        self.step_btn.setMinimumHeight(20)
         root.addWidget(self.step_btn)
 
         self.banner = label("", "status", wrap=True)
@@ -109,19 +109,18 @@ class HudWindow(QWidget):
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setRange(0, 1000)
-        self.progress.setFixedHeight(3)
+        self.progress.setFixedHeight(2)
         root.addWidget(self.progress)
 
         self.actions = QWidget()
         row = QHBoxLayout(self.actions)
-        row.setContentsMargins(0, 2, 0, 0)
+        row.setContentsMargins(0, 4, 0, 0)
         row.setSpacing(4)
         self.btn_focus = button(tr("hud.start"), "play", "primary", on_click=self.app.toggle_focus)
         self.btn_done = button(tr("hud.done"), "check", "done", on_click=self.app.complete_active_task)
         self.btn_sela = button(tr("hud.sela"), "zap", "warn", on_click=lambda: self.app.open_capture_dialog(True))
         self.btn_return = icon_button("undo", "", self.app.return_to_work_window)
         for b in (self.btn_focus, self.btn_done, self.btn_sela):
-            b.setStyleSheet("padding: 4px 9px;")
             row.addWidget(b)
         row.addWidget(self.btn_return)
         row.addStretch(1)
@@ -184,13 +183,14 @@ class HudWindow(QWidget):
             subs = store.list_subtasks(active.id)
             open_subs = [s for s in subs if not s.is_done]
             done_count = len(subs) - len(open_subs)
-            step_text = ""
+            step_text, step_icon = "", "arrow-right"
             if active.next_step:
-                step_text = f"→ {active.next_step}"
+                step_text = active.next_step
             elif open_subs:
-                step_text = f"☐ {open_subs[0].title}  ({done_count}/{len(subs)})"
+                step_text, step_icon = f"{open_subs[0].title}   {done_count}/{len(subs)}", "square"
             elif active.kind == "major":
-                step_text = tr("hud.step_prompt")
+                step_text, step_icon = tr("hud.step_prompt"), "pencil"
+            self.step_icon.setPixmap(theme.icon(step_icon, theme.FAINT, 16).pixmap(16, 16))
             self.step_lbl.setFullText(step_text)
             self.step_btn.setVisible(bool(step_text) and not self.compact)
             self.step_btn.setToolTip(active.next_step or "")
@@ -220,11 +220,12 @@ class HudWindow(QWidget):
             tone = "running" if app.focus_running else "paused"
             self.timer.set_tone(tone)
             set_prop(self.progress, "tone", "" if app.focus_running else "paused")
-            self._border = QColor(theme.ACCENT if app.focus_running else theme.BORDER)
-            self._border.setAlpha(150 if app.focus_running else 255)
+            self._border = QColor(theme.BORDER_STRONG)
         self.timer.updateGeometry()
         elapsed = timebox_total - max(0, app.timebox_remaining)
         self.progress.setValue(int(1000 * min(1.0, max(0.0, elapsed / timebox_total))))
+        if app.queue_win is not None:
+            app.queue_win.sync_timebox(self.progress.value(), self.progress.property("tone") or "")
 
         self.btn_focus.setText(tr("hud.pause") if app.focus_running else tr("hud.start"))
         set_button_icon(self.btn_focus, "pause" if app.focus_running else "play")
@@ -254,10 +255,10 @@ class HudWindow(QWidget):
             return
         menu = QMenu(self)
         for st in subs:
-            act = menu.addAction(("☑  " if st.is_done else "☐  ") + st.title[:52])
+            act = menu.addAction(theme.icon("square-check" if st.is_done else "square", theme.FAINT), st.title[:52])
             act.triggered.connect(lambda *_, sid=st.id: self.app.toggle_subtask(sid))
         menu.addSeparator()
-        add = menu.addAction(theme.icon("plus", theme.MUTED), tr("hud.add_subtask"))
+        add = menu.addAction(theme.icon("plus", theme.FAINT), tr("hud.add_subtask"))
         add.triggered.connect(lambda *_: self.app.open_add_subtask_dialog(active))
         self._popup(menu, self.btn_subtasks)
 
@@ -274,10 +275,10 @@ class HudWindow(QWidget):
             return
         menu = QMenu(self)
         for lk in links:
-            act = menu.addAction(theme.icon("link", theme.MUTED), lk.thread_title[:52])
+            act = menu.addAction(theme.icon("link", theme.FAINT), lk.thread_title[:52])
             act.triggered.connect(lambda *_, tid=lk.thread_id: self.app.focus_bb_window(tid))
         menu.addSeparator()
-        add = menu.addAction(theme.icon("plus", theme.MUTED), tr("hud.add_thread"))
+        add = menu.addAction(theme.icon("plus", theme.FAINT), tr("hud.add_thread"))
         add.triggered.connect(lambda *_: self.app.open_link_thread_dialog(active))
         self._popup(menu, self.btn_threads)
 
@@ -308,9 +309,9 @@ class HudWindow(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
-        path.addRoundedRect(rect, 12, 12)
+        path.addRoundedRect(rect, 16, 16)
         painter.fillPath(path, QColor(theme.SURFACE))
-        painter.setPen(QPen(self._border, 1.2))
+        painter.setPen(QPen(self._border, 1.0))
         painter.drawPath(path)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802

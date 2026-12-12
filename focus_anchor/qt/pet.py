@@ -76,45 +76,47 @@ class StackCardItem:
     thread_id: Optional[str] = None
 
 
-_KIND_STYLE = {
-    "running": ("loader", theme.ACCENT),
-    "done": ("check", theme.DONE),
-    "error": ("alert", theme.DANGER),
-    "info": ("smile", theme.MUTED),
+_KIND_COLOR = {
+    "running": theme.ACCENT,
+    "done": theme.DONE,
+    "error": theme.DANGER,
+    "info": theme.FAINT,
 }
 
 
 class _Card(QFrame):
     def __init__(self, item: StackCardItem, extra: int, on_click: Callable[[], None], on_dismiss: Callable[[], None]):
         super().__init__()
-        icon_name, color = _KIND_STYLE.get(item.kind, _KIND_STYLE["info"])
+        color = _KIND_COLOR.get(item.kind, theme.FAINT)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedWidth(CARD_WIDTH)
         self.setStyleSheet(
-            f"_Card {{ background: {theme.SURFACE}; border: 1px solid {theme.BORDER};"
-            f" border-left: 3px solid {color}; border-radius: 9px; }}"
-            f" _Card:hover {{ border-color: {theme.BORDER_STRONG}; border-left-color: {color}; }}"
+            f"_Card {{ background: {theme.SURFACE}; border: 1px solid {theme.BORDER_STRONG}; border-radius: 12px; }}"
+            f" _Card:hover {{ border-color: {theme.FOCUS}; }}"
         )
         self._on_click = on_click
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 7, 6, 7)
+        lay.setContentsMargins(12, 8, 8, 8)
         lay.setSpacing(8)
-        glyph = QLabel()
-        glyph.setPixmap(theme.icon(icon_name, color, 14).pixmap(14, 14))
-        lay.addWidget(glyph, 0, Qt.AlignTop)
+        dot = QLabel()
+        dot.setFixedSize(8, 8)
+        dot.setStyleSheet(f"background: {color}; border-radius: 4px;")
+        dot_box = QVBoxLayout()
+        dot_box.setContentsMargins(0, 6, 0, 0)
+        dot_box.addWidget(dot)
+        dot_box.addStretch(1)
+        lay.addLayout(dot_box)
         text = QVBoxLayout()
-        text.setSpacing(1)
-        title = ElidedLabel(item.title.replace("\n", "  "), "task")
+        text.setSpacing(0)
+        title = ElidedLabel(" ".join(item.title.split()), "task")
         title.setToolTip(item.title)
         text.addWidget(title)
         if item.subtitle:
             text.addWidget(ElidedLabel(item.subtitle, "faint"))
         lay.addLayout(text, 1)
         if extra > 0:
-            count = label(f"+{extra}", "muted")
-            count.setStyleSheet(
-                f"background: {theme.SURFACE_2}; border-radius: 8px; padding: 1px 7px; font-weight: 600;"
-            )
+            count = label(f"+{extra}", "faint")
+            count.setFont(theme.mono_font(9.0))
             lay.addWidget(count, 0, Qt.AlignVCenter)
         elif item.dismissible:
             lay.addWidget(icon_button("x", "", on_dismiss), 0, Qt.AlignTop)
@@ -162,7 +164,7 @@ class PetWindow(QWidget):
 
         root = QVBoxLayout(self)
         root.setContentsMargins(4, 4, 4, 4)
-        root.setSpacing(6)
+        root.setSpacing(8)
         self.sprite = QLabel()
         self.sprite.setAlignment(Qt.AlignRight | Qt.AlignBottom)
         self.sprite.setCursor(Qt.OpenHandCursor)
@@ -170,7 +172,7 @@ class PetWindow(QWidget):
         self.stack_host = QWidget()
         self.stack = QVBoxLayout(self.stack_host)
         self.stack.setContentsMargins(0, 0, 0, 0)
-        self.stack.setSpacing(6)
+        self.stack.setSpacing(8)
         root.addWidget(self.stack_host, 0, Qt.AlignRight)
         self.sprite.installEventFilter(self)
 
@@ -312,7 +314,7 @@ class PetWindow(QWidget):
         else:
             self.stack_host.show()
             if self._expanded() or len(cards) == 1:
-                self.stack.setSpacing(6)
+                self.stack.setSpacing(8)
                 for item in cards:
                     self.stack.addWidget(self._card(item, 0))
             else:
@@ -320,10 +322,10 @@ class PetWindow(QWidget):
                 self.stack.addWidget(self._card(cards[0], len(cards) - 1))
                 for depth in range(1, min(3, len(cards))):
                     peek = QFrame()
-                    inset = 10 * depth
-                    peek.setFixedSize(CARD_WIDTH - 2 * inset, 5)
+                    inset = 12 * depth
+                    peek.setFixedSize(CARD_WIDTH - 2 * inset, 4)
                     peek.setStyleSheet(
-                        f"background: {theme.SURFACE}; border: 1px solid {theme.BORDER}; border-top: none;"
+                        f"background: {theme.SURFACE}; border: 1px solid {theme.BORDER_STRONG}; border-top: none;"
                         f" border-bottom-left-radius: 6px; border-bottom-right-radius: 6px;"
                     )
                     self.stack.addWidget(peek, 0, Qt.AlignHCenter)
@@ -422,10 +424,10 @@ class PetWindow(QWidget):
 
     def _context_menu(self, pos: QPoint) -> None:
         menu = QMenu(self)
-        menu.addAction(theme.icon("external", theme.MUTED), tr("pet.menu_open_bb")).triggered.connect(
+        menu.addAction(theme.icon("external", theme.FAINT), tr("pet.menu_open_bb")).triggered.connect(
             lambda *_: self._on_open_bb(None)
         )
-        menu.addAction(theme.icon("move", theme.MUTED), tr("pet.menu_reset")).triggered.connect(
+        menu.addAction(theme.icon("move", theme.FAINT), tr("pet.menu_reset")).triggered.connect(
             lambda *_: self.reset_position()
         )
         menu.addSeparator()
@@ -436,7 +438,7 @@ class PetWindow(QWidget):
             act.setChecked(bool(self.current_pet and pkg.id == self.current_pet.id))
             act.triggered.connect(lambda *_, pid=pkg.id: self._select_pet(pid))
         menu.addSeparator()
-        menu.addAction(theme.icon("eye-off", theme.MUTED), tr("pet.menu_hide")).triggered.connect(
+        menu.addAction(theme.icon("eye-off", theme.FAINT), tr("pet.menu_hide")).triggered.connect(
             lambda *_: self._on_hide_requested()
         )
         menu.exec(pos)

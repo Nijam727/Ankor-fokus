@@ -22,14 +22,15 @@ from PySide6.QtWidgets import (
 from ..i18n import tr
 from . import theme
 
+# Buttons stay neutral; meaning lives in the icon colour (done = green, warn = amber).
 _ICON_COLOR = {
-    "primary": theme.ACCENT_INK,
-    "done": theme.DONE_INK,
+    "primary": theme.BG,
+    "done": theme.DONE,
     "warn": theme.WARN,
-    "ghost": theme.MUTED,
+    "ghost": theme.FAINT,
     "icon": theme.MUTED,
     "danger": theme.DANGER,
-    "chip": "#BAE6FD",
+    "chip": theme.FAINT,
 }
 
 
@@ -59,8 +60,8 @@ def button(
     if variant:
         btn.setProperty("variant", variant)
     if icon_name:
-        btn.setIcon(theme.icon(icon_name, _ICON_COLOR.get(variant or "", theme.TEXT)))
-        btn.setIconSize(QSize(15, 15))
+        btn.setIcon(theme.icon(icon_name, _ICON_COLOR.get(variant or "", theme.MUTED)))
+        btn.setIconSize(QSize(16, 16))
     if tooltip:
         btn.setToolTip(tooltip)
     if on_click is not None:
@@ -81,7 +82,7 @@ def icon_button(
 
 def set_button_icon(btn: QPushButton, icon_name: str, color: Optional[str] = None) -> None:
     variant = btn.property("variant") or ""
-    btn.setIcon(theme.icon(icon_name, color or _ICON_COLOR.get(variant, theme.TEXT)))
+    btn.setIcon(theme.icon(icon_name, color or _ICON_COLOR.get(variant, theme.MUTED)))
 
 
 def label(text: str = "", role: Optional[str] = None, wrap: bool = False) -> QLabel:
@@ -95,14 +96,62 @@ def label(text: str = "", role: Optional[str] = None, wrap: bool = False) -> QLa
 
 
 def chip(text: str, kind: str) -> QLabel:
+    """Quiet meta text (rank, due time, parked count) — no pills."""
     lbl = QLabel(text)
-    lbl.setProperty("chip", kind)
+    lbl.setProperty("meta", kind)
     lbl.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+    lbl.setTextFormat(Qt.PlainText)
     return lbl
 
 
-def kind_chip(kind: str) -> QLabel:
-    return chip(tr("kind.major") if kind == "major" else tr("kind.support"), "major" if kind == "major" else "support")
+def icon_label(name: str, color: str = theme.FAINT, size: int = 16) -> QLabel:
+    lbl = QLabel()
+    lbl.setPixmap(theme.icon(name, color, size).pixmap(size, size))
+    lbl.setFixedSize(size, size)
+    return lbl
+
+
+def kind_chip(kind: str) -> QWidget:
+    """Task type as muted text; Major carries a small dot so the two read apart at a glance."""
+    box = QWidget()
+    lay = QHBoxLayout(box)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(4)
+    if kind == "major":
+        dot = QLabel()
+        dot.setFixedSize(6, 6)
+        dot.setStyleSheet(f"background: {theme.MUTED}; border-radius: 3px;")
+        lay.addWidget(dot, 0, Qt.AlignVCenter)
+    lay.addWidget(chip(tr("kind.major") if kind == "major" else tr("kind.support"), "kind"))
+    box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+    return box
+
+
+def keycap(text: str) -> QLabel:
+    lbl = QLabel(text)
+    lbl.setProperty("role", "keycap")
+    lbl.setTextFormat(Qt.PlainText)
+    lbl.setFont(theme.mono_font(7.5))
+    lbl.setFixedHeight(18)
+    lbl.setAlignment(Qt.AlignCenter)
+    return lbl
+
+
+def shortcut_hint(pairs: list[tuple[str, str]]) -> QWidget:
+    """Row of `[key] action` pairs, e.g. [Enter] save  [Esc] cancel."""
+    box = QWidget()
+    lay = QHBoxLayout(box)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(4)
+    for idx, (keys, action) in enumerate(pairs):
+        if idx:
+            lay.addSpacing(8)
+        for part_idx, part in enumerate(keys.split("+")):
+            if part_idx:
+                lay.addWidget(label("+", "faint"))
+            lay.addWidget(keycap(part))
+        lay.addWidget(label(action, "faint"))
+    return box
 
 
 def separator() -> QFrame:
@@ -117,8 +166,8 @@ def card(state: str = "") -> tuple[QFrame, QVBoxLayout]:
     if state:
         frame.setProperty("state", state)
     lay = QVBoxLayout(frame)
-    lay.setContentsMargins(14, 12, 14, 10)
-    lay.setSpacing(6)
+    lay.setContentsMargins(16, 12, 16, 12)
+    lay.setSpacing(8)
     return frame, lay
 
 
@@ -228,8 +277,8 @@ class BaseDialog(QDialog):
         self.setWindowFlags(flags)
         self.setMinimumWidth(width)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(22, 20, 22, 18)
-        outer.setSpacing(12)
+        outer.setContentsMargins(24, 20, 24, 20)
+        outer.setSpacing(16)
         if heading:
             self.heading = label(heading, "heading", wrap=True)
             outer.addWidget(self.heading)
@@ -252,8 +301,8 @@ class BaseDialog(QDialog):
             return
         super().keyPressEvent(event)
 
-    def add_footer_hint(self, text: str) -> None:
-        self.footer.addWidget(label(text, "faint"))
+    def add_footer_hint(self, pairs: list[tuple[str, str]]) -> None:
+        self.footer.addWidget(shortcut_hint(pairs))
 
     def add_footer_buttons(self, *buttons: QPushButton) -> None:
         self.footer.addStretch(1)

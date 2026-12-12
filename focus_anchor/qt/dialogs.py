@@ -25,6 +25,7 @@ from .widgets import (
     BaseDialog,
     ElidedLabel,
     KindPicker,
+    icon_label,
     button,
     clear_layout,
     icon_button,
@@ -74,6 +75,25 @@ def _center_on_screen(widget: QWidget) -> None:
     widget.move(geo.center().x() - widget.width() // 2, geo.y() + int(geo.height() * 0.22))
 
 
+_APP_NAMES = {
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
+    "x.com": "X",
+    "whatsapp": "WhatsApp",
+    "web.whatsapp": "WhatsApp",
+}
+
+
+def step_line(text: str, icon_name: str = "arrow-right") -> QHBoxLayout:
+    """Next-step line: a muted arrow icon and the text, never a typed glyph."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(8)
+    row.addWidget(icon_label(icon_name), 0, Qt.AlignTop)
+    row.addWidget(label(text, "step", wrap=True), 1)
+    return row
+
+
 # =============================================================================
 # Shared task fragments (also used by the queue window)
 # =============================================================================
@@ -86,7 +106,7 @@ def subtasks_widget(app: "FocusAnchorApp", task_id: int, on_change: Callable[[],
     box = QWidget()
     lay = QVBoxLayout(box)
     lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(1)
+    lay.setSpacing(0)
     for st in subs:
         row = QHBoxLayout()
         row.setSpacing(4)
@@ -121,10 +141,10 @@ def thread_chips_widget(
     box = QWidget()
     lay = QVBoxLayout(box)
     lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(3)
+    lay.setSpacing(4)
     for lk in links:
         row = QHBoxLayout()
-        row.setSpacing(2)
+        row.setSpacing(4)
         chip_btn = button(lk.thread_title[:60], "link", "chip", tr("threads.open_tip", id=lk.thread_id))
         chip_btn.clicked.connect(lambda *_, tid=lk.thread_id: app.focus_bb_window(tid))
         row.addWidget(chip_btn)
@@ -176,8 +196,6 @@ class CaptureDialog(BaseDialog):
         self.app = app
         self.sela_mode = sela_mode
         self.setAttribute(Qt.WA_DeleteOnClose)
-        if sela_mode:
-            self.heading.setStyleSheet(f"color: {theme.WARN};")
 
         self.title_edit = _line("", tr("capture.title_placeholder"), large=True)
         self.body.addWidget(self.title_edit)
@@ -187,9 +205,7 @@ class CaptureDialog(BaseDialog):
         self.kind = KindPicker("support", with_hints=True)
         meta.addWidget(self.kind)
         meta.addStretch(1)
-        clock = label("")
-        clock.setPixmap(theme.icon("clock", theme.MUTED, 14).pixmap(14, 14))
-        meta.addWidget(clock)
+        meta.addWidget(icon_label("clock"))
         self.due_edit = _line("", tr("capture.due_placeholder"))
         self.due_edit.setFixedWidth(120)
         meta.addWidget(self.due_edit)
@@ -209,7 +225,12 @@ class CaptureDialog(BaseDialog):
         if not sela_mode:
             self.body.addWidget(self.inbox_chk)
 
-        self.add_footer_hint(tr("capture.sela_hint") if sela_mode else tr("capture.hint"))
+        if sela_mode:
+            self.add_footer_hint([("Enter", tr("key.start")), ("Esc", tr("key.cancel"))])
+        else:
+            self.add_footer_hint(
+                [("Enter", tr("key.save")), ("Shift+Enter", tr("key.interrupt")), ("Esc", tr("key.cancel"))]
+            )
         cancel = button(tr("common.cancel"), variant="ghost", on_click=self.reject)
         buttons = [cancel]
         if not sela_mode:
@@ -251,7 +272,6 @@ class CaptureDialog(BaseDialog):
         if not text:
             self.title_edit.setFocus()
             set_prop(self.title_edit, "invalid", True)
-            self.title_edit.setStyleSheet(f"border-color: {theme.DANGER};")
             return
         self.app.capture_task(
             title=text,
@@ -277,12 +297,12 @@ class DetourOverlay(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle("Focus Anchor")
-        self.setFixedWidth(500)
+        self.setFixedWidth(496)
         self._accent = QColor(theme.DANGER if category == "entertainment" else theme.WARN)
 
         active = app.store.get_active_task()
         if matched_keyword:
-            app_name = matched_keyword.upper()
+            app_name = _APP_NAMES.get(matched_keyword.lower(), matched_keyword.capitalize())
         else:
             app_name = tr("hud.detour_chat") if category == "chat" else tr("hud.detour_fun")
         if category == "chat":
@@ -293,26 +313,31 @@ class DetourOverlay(QWidget):
             sub = tr("overlay.fun_sub")
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 24, 26, 22)
-        lay.setSpacing(10)
+        lay.setContentsMargins(24, 24, 24, 24)
+        lay.setSpacing(8)
+        head_row = QHBoxLayout()
+        head_row.setSpacing(12)
+        head_row.addWidget(icon_label("alert", self._accent.name(), 20), 0, Qt.AlignTop)
         h = label(heading, "title", wrap=True)
-        h.setStyleSheet(f"color: {self._accent.name()};")
-        lay.addWidget(h)
-        lay.addWidget(label(sub, "muted", wrap=True))
+        head_row.addWidget(h, 1)
+        lay.addLayout(head_row)
+        sub_lbl = label(sub, "muted", wrap=True)
+        sub_lbl.setContentsMargins(32, 0, 0, 0)
+        lay.addWidget(sub_lbl)
 
         box = QFrame()
         box.setProperty("notes", True)
         box_lay = QVBoxLayout(box)
-        box_lay.setContentsMargins(14, 10, 14, 10)
-        box_lay.setSpacing(3)
+        box_lay.setContentsMargins(12, 12, 12, 12)
+        box_lay.setSpacing(4)
         box_lay.addWidget(
             label(tr("overlay.task", title=active.title) if active else tr("overlay.no_task"), "task", wrap=True)
         )
         if active and active.next_step:
-            box_lay.addWidget(label(f"→ {active.next_step}", "step", wrap=True))
-        lay.addSpacing(4)
+            box_lay.addLayout(step_line(active.next_step))
+        lay.addSpacing(8)
         lay.addWidget(box)
-        lay.addSpacing(6)
+        lay.addSpacing(8)
 
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -336,9 +361,11 @@ class DetourOverlay(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         path = QPainterPath()
-        path.addRoundedRect(rect, 14, 14)
+        path.addRoundedRect(rect, 16, 16)
         painter.fillPath(path, QColor(theme.SURFACE))
-        painter.setPen(QPen(self._accent, 2))
+        edge = QColor(self._accent)
+        edge.setAlpha(110)
+        painter.setPen(QPen(edge, 1))
         painter.drawPath(path)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
@@ -451,7 +478,7 @@ def open_edit_task(app: "FocusAnchorApp", task: Task, parent: Optional[QWidget])
     dlg.body.addWidget(title_edit)
 
     meta = QHBoxLayout()
-    meta.setSpacing(10)
+    meta.setSpacing(8)
     kind = KindPicker(task.kind)
     meta.addWidget(kind)
     meta.addStretch(1)
@@ -497,7 +524,7 @@ def open_subtasks(app: "FocusAnchorApp", task: Task, parent: Optional[QWidget]) 
 
     holder = QWidget()
     holder_lay = QVBoxLayout(holder)
-    holder_lay.setContentsMargins(0, 4, 0, 0)
+    holder_lay.setContentsMargins(0, 4, 0, 0)  # aligns with the input above
     holder_lay.setSpacing(0)
     dlg.body.addWidget(_scroll(holder, 160), 1)
 
@@ -547,7 +574,7 @@ def open_link_threads(app: "FocusAnchorApp", task: Task, parent: Optional[QWidge
 
     dlg.body.addWidget(label(tr("threads.or_pick"), "muted"))
     search = _line("", tr("threads.search"))
-    search.addAction(theme.icon("search", theme.MUTED), QLineEdit.LeadingPosition)
+    search.addAction(theme.icon("search", theme.FAINT), QLineEdit.LeadingPosition)
     dlg.body.addWidget(search)
 
     holder = QWidget()
@@ -581,15 +608,13 @@ def open_link_threads(app: "FocusAnchorApp", task: Task, parent: Optional[QWidge
             frame = QFrame()
             frame.setProperty("card", True)
             row = QHBoxLayout(frame)
-            row.setContentsMargins(10, 6, 8, 6)
+            row.setContentsMargins(12, 8, 8, 8)
             row.setSpacing(8)
             icon_name, color = {
                 "active": ("loader", theme.ACCENT),
                 "error": ("alert", theme.DANGER),
             }.get(th.status, ("check", theme.DONE))
-            glyph = label("")
-            glyph.setPixmap(theme.icon(icon_name, color, 14).pixmap(14, 14))
-            row.addWidget(glyph)
+            row.addWidget(icon_label(icon_name, color))
             title = ElidedLabel(th.title)
             title.setToolTip(f"{th.title}\n{th.id}")
             row.addWidget(title, 1)

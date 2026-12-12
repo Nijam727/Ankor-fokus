@@ -176,16 +176,16 @@ class FocusAnchorApp:
         if self.tray is None:
             return
         menu = QMenu()
-        menu.addAction(theme.icon("anchor", theme.MUTED), tr("tray.show_hud")).triggered.connect(self.show_hud)
-        menu.addAction(theme.icon("plus", theme.MUTED), tr("tray.capture")).triggered.connect(
+        menu.addAction(theme.icon("anchor", theme.FAINT), tr("tray.show_hud")).triggered.connect(self.show_hud)
+        menu.addAction(theme.icon("plus", theme.FAINT), tr("tray.capture")).triggered.connect(
             lambda: self.open_capture_dialog(False)
         )
         menu.addAction(theme.icon("zap", theme.WARN), tr("tray.sela")).triggered.connect(
             lambda: self.open_capture_dialog(True)
         )
-        menu.addAction(theme.icon("list", theme.MUTED), tr("tray.queue")).triggered.connect(self.open_queue_window)
+        menu.addAction(theme.icon("list", theme.FAINT), tr("tray.queue")).triggered.connect(self.open_queue_window)
         menu.addSeparator()
-        menu.addAction(theme.icon("x", theme.MUTED), tr("tray.quit")).triggered.connect(self.qapp.quit)
+        menu.addAction(theme.icon("x", theme.FAINT), tr("tray.quit")).triggered.connect(self.qapp.quit)
         self._tray_menu = menu
         self.tray.setContextMenu(menu)
 
@@ -240,7 +240,7 @@ class FocusAnchorApp:
         active = self.bb_snapshot.active
         if active:
             lines.append(tr("pet.bb_running", n=len(active)))
-            lines.extend(f"  • {t.title[:44]}" for t in active[:3])
+            lines.extend(t.title[:44] for t in active[:3])
         else:
             lines.append(tr("pet.bb_none"))
         task = self.store.get_active_task()
