@@ -10,3 +10,9 @@ __pycache__/
 build/
 dist/
 .venv/
+
+# Tauri app
+app/node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/
