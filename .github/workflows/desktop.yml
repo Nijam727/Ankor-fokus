@@ -33,7 +33,6 @@ jobs:
 
   windows:
     name: Windows installer
-    if: ${{ hashFiles('app/package.json') != '' }}
     needs: core
     runs-on: windows-latest
     permissions:
