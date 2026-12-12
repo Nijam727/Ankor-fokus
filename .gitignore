@@ -5,3 +5,8 @@ __pycache__/
 *.sock
 .DS_Store
 *.zip
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.venv/
